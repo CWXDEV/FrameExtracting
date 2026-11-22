@@ -1,0 +1,10 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FrameExtracting.App.MainWindow"
+        Title="FrameExtracting"
+        Width="440"
+        Height="180">
+  <TextBlock HorizontalAlignment="Center"
+             VerticalAlignment="Center"
+             Text="Capture is not available in this build." />
+</Window>
