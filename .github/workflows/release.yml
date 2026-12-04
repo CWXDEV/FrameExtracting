@@ -89,12 +89,25 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$ARCHIVE_NAME" -C "$extract_dir"
           test ! -e "$extract_dir/FrameExtracting/ScreenRecorderLib.dll"
           test -s "$extract_dir/FrameExtracting/frameextracting-package.txt"
-          status=0
-          xvfb-run -a timeout --kill-after=2s 8s "$extract_dir/FrameExtracting/FrameExtracting.App" || status=$?
-          if [[ "$status" != 124 ]]; then
-            echo "The Linux app exited during the startup check (status $status)." >&2
-            exit 1
-          fi
+          export XDG_DATA_HOME="$extract_dir/test-profile"
+          mkdir -p "$XDG_DATA_HOME"
+          xvfb-run -a bash -e -c '
+            timeout --kill-after=2s 12s "$1" &
+            primary=$!
+            trap "kill $primary 2>/dev/null || true" EXIT
+            for attempt in {1..40}; do
+              if [[ -f "$XDG_DATA_HOME/FrameExtracting/instance.lock" ]]; then break; fi
+              sleep 0.1
+            done
+            test -f "$XDG_DATA_HOME/FrameExtracting/instance.lock"
+            timeout --kill-after=2s 5s "$1"
+            status=0
+            wait "$primary" || status=$?
+            if [[ "$status" != 124 ]]; then
+              echo "The Linux app exited during the startup check (status $status)." >&2
+              exit 1
+            fi
+          ' _ "$extract_dir/FrameExtracting/FrameExtracting.App"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.rid }}

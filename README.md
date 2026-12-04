@@ -44,6 +44,8 @@ If Windows places the icon in the hidden icons menu, drag it into the visible no
 
 Select **Add to Start menu** in **Capture settings** to list FrameExtracting under **All apps** for your Windows account. Select it again from the new location if you move the portable folder.
 
+FrameExtracting runs one instance per user. Opening it again brings the existing window forward, including when it is in the tray.
+
 Enable **Start with Windows** to launch FrameExtracting in the tray after signing in. If instant replay was enabled, it starts a fresh buffer and uses **Follow active window** if the saved source is unavailable.
 
 Enable **Start with administrator mode** to request administrator access when FrameExtracting launches, including at sign-in. Approve the Windows prompt if you need shortcuts to work in a game that also runs as administrator. If you decline, FrameExtracting opens in standard mode.

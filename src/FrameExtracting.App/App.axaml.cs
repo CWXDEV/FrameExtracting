@@ -2,6 +2,7 @@ using System;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using FrameExtracting.App.Recording;
 
 namespace FrameExtracting.App;
@@ -10,6 +11,7 @@ public partial class App : Application
 {
     internal string? StartupStatus { get; init; }
     internal string? UpdateStatus { get; init; }
+    internal SingleInstance? Instance { get; init; }
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
@@ -40,6 +42,13 @@ public partial class App : Application
                 {
                     window.OpenInTray();
                 }
+            }
+
+            window.Opened += ListenForSecondLaunch;
+            void ListenForSecondLaunch(object? sender, EventArgs args)
+            {
+                window.Opened -= ListenForSecondLaunch;
+                Instance?.Listen(() => Dispatcher.UIThread.Post(window.ShowFromTray));
             }
         }
 

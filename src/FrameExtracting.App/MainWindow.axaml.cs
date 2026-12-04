@@ -119,7 +119,7 @@ public partial class MainWindow : Window
         UpdateTray();
     }
 
-    private void ShowFromTray()
+    internal void ShowFromTray()
     {
         if (_closing)
         {

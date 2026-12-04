@@ -14,15 +14,26 @@ internal static class Program
         if (GitHubUpdates.AssetName is not null && args is ["--apply-portable-update", var parent] && int.TryParse(parent, out var parentId))
             return PortableUpdater.ApplyAndRestart(parentId);
 
-        string? startupStatus = null;
 #if WINDOWS_CAPTURE
         if (WindowsSavedNotification.RegisterActivation())
         {
             return 0;
         }
+#endif
 
+        var stateDirectory = Path.GetDirectoryName(CapturePreferences.DefaultPath)!;
+        var showExisting = !Array.Exists(args, arg => arg == WindowsStartup.LaunchArgument);
+        string? startupStatus = null;
+#if WINDOWS_CAPTURE
         if (OperatingSystem.IsWindows() && CapturePreferences.Load(CapturePreferences.DefaultPath).StartAsAdministrator)
         {
+            // A relaunched administrator process needs to take ownership itself.
+            if (args is not ["--finish-portable-update", _, _])
+            {
+                using var probe = SingleInstance.TryAcquire(stateDirectory, showExisting);
+                if (probe is null) return 0;
+            }
+
             var (relaunched, status) = WindowsStartup.StartAsAdministrator(args);
             if (relaunched)
             {
@@ -40,6 +51,9 @@ internal static class Program
             args = [];
         }
 
+        using var instance = SingleInstance.TryAcquire(stateDirectory, showExisting);
+        if (instance is null) return 0;
+
         FileStream? packageLock = null;
         if (GitHubUpdates.AssetName is not null && File.Exists(Path.Combine(PortablePackage.Root, PortablePackage.Manifest)))
         {
@@ -52,7 +66,12 @@ internal static class Program
         }
 
         using var lifetimeLock = packageLock;
-        return AppBuilder.Configure(() => new App { StartupStatus = startupStatus, UpdateStatus = updateStatus })
+        return AppBuilder.Configure(() => new App
+        {
+            Instance = instance,
+            StartupStatus = startupStatus,
+            UpdateStatus = updateStatus
+        })
             .UsePlatformDetect()
             .StartWithClassicDesktopLifetime(args);
     }
