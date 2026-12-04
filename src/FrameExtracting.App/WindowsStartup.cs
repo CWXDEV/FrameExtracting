@@ -87,7 +87,7 @@ internal static class WindowsStartup
         return (false, "Could not start in administrator mode. Started in standard mode.");
     }
 
-    private static (string Executable, string? Assembly) GetLaunchTarget()
+    internal static (string Executable, string? Assembly) GetLaunchTarget()
     {
         var executable = Environment.ProcessPath ?? throw new InvalidOperationException("The app executable could not be located.");
         var assembly = Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase)

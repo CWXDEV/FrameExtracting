@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -67,6 +68,20 @@ public partial class MainWindow
             StartWithWindowsToggle.IsChecked = !enabled;
             _syncingStartupOption = false;
             ShowCaptureOptionsStatus("Could not update the Windows startup setting.");
+        }
+    }
+
+    private void AddToStartMenuClick(object? sender, RoutedEventArgs args)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            WindowsStartMenu.AddShortcut();
+            ShowCaptureOptionsStatus("Added FrameExtracting to the Start menu.");
+        }
+        catch (Exception error) when (IsStartupError(error) || error is COMException)
+        {
+            ShowCaptureOptionsStatus("Could not add FrameExtracting to the Start menu. " + error.Message);
         }
     }
 

@@ -6,7 +6,7 @@ FrameExtracting is a native desktop screen recorder in development using C#, .NE
 
 Download and extract the portable archive from [GitHub Releases](https://github.com/CWXDEV/FrameExtracting/releases). The Windows ZIP runs on Windows 11 x64 and requires the x64 Visual C++ Redistributable. The Linux tarball runs on x64 Linux with X11 or XWayland. On Ubuntu, the desktop preview uses `libx11-6`, `libice6`, `libsm6`, and `libfontconfig1`. Launch `FrameExtracting.App.exe` on Windows or `./FrameExtracting.App` on Linux from the extracted folder.
 
-Push an annotated version tag such as `v0.1.0` to publish a release. The Desktop release workflow combines the tag message with commit history and GitHub-generated notes. It verifies both archives and their SHA-256 checksums before publishing. Tags such as `v0.1.0-rc.1` publish as prereleases. Run the workflow manually from [GitHub Actions](https://github.com/CWXDEV/FrameExtracting/actions/workflows/release.yml) to build test archives without publishing.
+Push an annotated version tag such as `v0.1.0` to publish a release. The Desktop release workflow combines the tag message with commit history and GitHub-generated notes. It verifies both archives and their SHA-256 checksums before publishing. Tags such as `v0.1.0-rc.1` publish as prereleases. A manual [GitHub Actions](https://github.com/CWXDEV/FrameExtracting/actions/workflows/release.yml) run on a branch builds test archives. Run `gh workflow run release.yml --ref v0.1.0` to run the publishing workflow again for an existing tag.
 
 ## Software updates
 
@@ -41,6 +41,8 @@ On Windows 11 x64, select a capture source and an output folder, then use **Star
 FrameExtracting appears in the notification area when the app starts. Click the icon to reopen the window, or right-click for recording, replay, and **Quit**. Closing the window sends the app to the tray and keeps any active capture running. Use **Quit** to stop capture and exit.
 
 If Windows places the icon in the hidden icons menu, drag it into the visible notification area.
+
+Select **Add to Start menu** in **Capture settings** to list FrameExtracting under **All apps** for your Windows account. Select it again from the new location if you move the portable folder.
 
 Enable **Start with Windows** to launch FrameExtracting in the tray after signing in. If instant replay was enabled, it starts a fresh buffer and uses **Follow active window** if the saved source is unavailable.
 

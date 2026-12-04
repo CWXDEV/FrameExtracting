@@ -381,6 +381,7 @@
                 <CheckBox x:Name="StartWithWindowsToggle" Content="Start with Windows" />
                 <CheckBox x:Name="StartAsAdministratorToggle" Content="Start with administrator mode"
                           ToolTip.Tip="Ask for administrator approval the next time FrameExtracting opens." />
+                <Button Classes="capture-button" Content="Add to Start menu" Click="AddToStartMenuClick" />
                 <Button Classes="capture-button" Content="Windows border settings" Click="OpenBorderSettings" />
                 <TextBlock x:Name="CaptureOptionsStatus" Classes="capture-status" IsVisible="False" />
               </StackPanel>
