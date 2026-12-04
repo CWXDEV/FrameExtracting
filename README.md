@@ -8,6 +8,12 @@ Download and extract the portable archive from [GitHub Releases](https://github.
 
 Push an annotated version tag such as `v0.1.0` to publish a release. The Desktop release workflow combines the tag message with commit history and GitHub-generated notes. It verifies both archives and their SHA-256 checksums before publishing. Tags such as `v0.1.0-rc.1` publish as prereleases. Run the workflow manually from [GitHub Actions](https://github.com/CWXDEV/FrameExtracting/actions/workflows/release.yml) to build test archives without publishing.
 
+## Software updates
+
+Open **Software updates** and select **Check for updates**. Enable **Check for updates on startup** to check in the background whenever FrameExtracting opens. The checker looks for stable GitHub releases and lets you open the release notes before installing.
+
+In an extracted Windows or Linux portable release, **Update and restart** verifies the download and replaces the packaged files in the same folder. Keep that folder writable and close any other copies running from it. Your settings and recordings stay in their existing locations. Finish active recordings and replay saves before updating. Restarting clears the replay buffer and re-enables replay if it was enabled. Source builds can download the release from the same panel.
+
 ## Build and run
 
 Install the .NET 11 SDK. From the repository root:

@@ -58,12 +58,16 @@ jobs:
           dotnet publish src/FrameExtracting.App -c Release -r $env:TARGET_RID --self-contained true -o $app `
             -p:UseWindowsCapture=$env:USE_WINDOWS_CAPTURE -p:ContinuousIntegrationBuild=true -p:Version=$version
           Copy-Item -LiteralPath README.md -Destination $app
+          $files = Get-ChildItem -LiteralPath $app -Recurse -File | ForEach-Object {
+            [IO.Path]::GetRelativePath($app, $_.FullName).Replace('\', '/')
+          }
+          Set-Content -LiteralPath (Join-Path $app 'frameextracting-package.txt') -Value @($version; $files) -Encoding utf8NoBOM
 
           if ($IsWindows) {
             [System.IO.Compression.ZipFile]::CreateFromDirectory($app, $archive, 'Optimal', $true)
             $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
             try {
-              foreach ($file in 'FrameExtracting.App.exe', 'coreclr.dll', 'ScreenRecorderLib.dll', 'licenses/ScreenRecorderLib.txt') {
+              foreach ($file in 'FrameExtracting.App.exe', 'coreclr.dll', 'ScreenRecorderLib.dll', 'licenses/ScreenRecorderLib.txt', 'frameextracting-package.txt') {
                 $entry = $zip.GetEntry("FrameExtracting/$file")
                 if (-not $entry -or $entry.Length -eq 0) { throw "Windows archive is missing $file." }
               }
@@ -84,6 +88,7 @@ jobs:
           extract_dir=$(mktemp -d)
           tar -xzf "$RUNNER_TEMP/$ARCHIVE_NAME" -C "$extract_dir"
           test ! -e "$extract_dir/FrameExtracting/ScreenRecorderLib.dll"
+          test -s "$extract_dir/FrameExtracting/frameextracting-package.txt"
           status=0
           xvfb-run -a timeout --kill-after=2s 8s "$extract_dir/FrameExtracting/FrameExtracting.App" || status=$?
           if [[ "$status" != 124 ]]; then

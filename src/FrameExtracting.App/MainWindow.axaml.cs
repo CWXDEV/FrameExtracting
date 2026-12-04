@@ -37,11 +37,13 @@ public partial class MainWindow : Window
 
     public MainWindow() : this(null) { }
 
-    internal MainWindow(IRecordingBackend? backend, string? capturePreferencesPath = null)
+    internal MainWindow(IRecordingBackend? backend, string? capturePreferencesPath = null, string? updateStatus = null)
     {
         InitializeComponent();
         _backend = backend;
         _capturePreferencesPath = capturePreferencesPath ?? CapturePreferences.DefaultPath;
+        var preferences = CapturePreferences.Load(_capturePreferencesPath);
+        InitializeUpdates(preferences.CheckForUpdatesOnStartup, updateStatus);
         WindowsCaptureControls.IsVisible = OperatingSystem.IsWindows() && backend is not null;
         CaptureIndicatorToggle.IsCheckedChanged += (_, _) => UpdateCaptureIndicator();
         Closed += (_, _) => _captureIndicator?.Close();
@@ -63,7 +65,7 @@ public partial class MainWindow : Window
         }
 
         VideoCodecPicker.ItemsSource = backend.VideoCodecs;
-        RestoreCapturePreferences();
+        RestoreCapturePreferences(preferences);
         RefreshSources(this, new RoutedEventArgs());
         TrackCapturePreferences();
         InitializeStartupOption();
@@ -551,6 +553,12 @@ public partial class MainWindow : Window
         {
             args.Cancel = true;
             Hide();
+            return;
+        }
+
+        if (CancelUpdatePreparation())
+        {
+            args.Cancel = true;
             return;
         }
 

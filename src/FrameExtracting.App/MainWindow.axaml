@@ -259,6 +259,20 @@
                 <TextBlock x:Name="ShortcutStatus" Classes="capture-status" />
               </StackPanel>
             </Expander>
+            <Expander x:Name="UpdatesPanel" Header="Software updates" IsVisible="False" HorizontalAlignment="Stretch" CornerRadius="12">
+              <StackPanel Spacing="10">
+                <TextBlock x:Name="UpdateVersion" Classes="capture-status" />
+                <Button x:Name="CheckUpdateButton" Classes="capture-button" Content="Check for updates" Click="CheckUpdateClick" />
+                <CheckBox x:Name="CheckForUpdatesOnStartupBox" Content="Check for updates on startup" />
+                <TextBlock x:Name="UpdateMessage" Classes="capture-status" IsVisible="False" />
+                <WrapPanel x:Name="UpdateActions" IsVisible="False" ItemSpacing="8" LineSpacing="8">
+                  <Button x:Name="InstallUpdateButton" Classes="capture-button" Content="Update and restart" Click="InstallUpdateClick"
+                          ToolTip.Tip="Restarting clears the current replay buffer." />
+                  <Button x:Name="DownloadUpdateButton" Classes="capture-button" Content="Download update" Click="DownloadUpdateClick" />
+                  <Button Classes="capture-button" Content="Release notes" Click="OpenUpdateNotesClick" />
+                </WrapPanel>
+              </StackPanel>
+            </Expander>
           </StackPanel>
 
           <Border Grid.Column="1" x:Name="CaptureSettingsCard" Classes="capture-card" VerticalAlignment="Top">

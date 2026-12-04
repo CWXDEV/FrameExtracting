@@ -9,6 +9,7 @@ namespace FrameExtracting.App;
 public partial class App : Application
 {
     internal string? StartupStatus { get; init; }
+    internal string? UpdateStatus { get; init; }
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
@@ -25,7 +26,7 @@ public partial class App : Application
                 desktop.Exit += (_, _) => windowsBackend.Dispose();
             }
 #endif
-            var window = new MainWindow(backend);
+            var window = new MainWindow(backend, updateStatus: UpdateStatus);
             desktop.MainWindow = window;
             if (StartupStatus is { } status)
             {

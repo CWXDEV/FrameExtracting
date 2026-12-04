@@ -29,6 +29,7 @@ internal sealed record CapturePreferences
     public bool SeparateReplayByWindow { get; init; }
     public bool ReplayEnabled { get; init; }
     public bool StartAsAdministrator { get; init; }
+    public bool CheckForUpdatesOnStartup { get; init; }
     public string? OutputFolder { get; init; }
     public string? ReplayFolder { get; init; }
 

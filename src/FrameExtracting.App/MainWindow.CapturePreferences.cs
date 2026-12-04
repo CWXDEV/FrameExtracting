@@ -14,9 +14,8 @@ public partial class MainWindow
     private bool _refreshingSources;
     private bool _replayEnabledPreference;
 
-    private void RestoreCapturePreferences()
+    private void RestoreCapturePreferences(CapturePreferences preferences)
     {
-        var preferences = CapturePreferences.Load(_capturePreferencesPath);
         _preferredSource = preferences.Source;
         _replayEnabledPreference = preferences.ReplayEnabled;
         if (GetSavedFolder(preferences.OutputFolder) is { } outputFolder)
@@ -97,7 +96,7 @@ public partial class MainWindow
         _capturePreferencesTimer.Start();
     }
 
-    private void SaveCapturePreferences()
+    private bool SaveCapturePreferences()
     {
         _capturePreferencesTimer.Stop();
         var preferences = new CapturePreferences
@@ -115,14 +114,17 @@ public partial class MainWindow
             SeparateReplayByWindow = SeparateReplayToggle.IsChecked == true,
             ReplayEnabled = _replayEnabledPreference,
             StartAsAdministrator = StartAsAdministratorToggle.IsChecked == true,
+            CheckForUpdatesOnStartup = CheckForUpdatesOnStartupBox.IsChecked == true,
             OutputFolder = _outputFolder,
             ReplayFolder = _replayFolder
         };
 
-        if (!preferences.TrySave(_capturePreferencesPath))
+        var saved = preferences.TrySave(_capturePreferencesPath);
+        if (!saved)
         {
             CaptureOptionsStatus.Text = "Could not save capture settings.";
             CaptureOptionsStatus.IsVisible = true;
         }
+        return saved;
     }
 }
