@@ -96,6 +96,7 @@ jobs:
           path: ${{ runner.temp }}/${{ matrix.archive }}
           if-no-files-found: error
           compression-level: 0
+          overwrite: true
 
   publish:
     name: Publish GitHub release
@@ -157,10 +158,11 @@ jobs:
           test -s "$windows"
           test -s "$linux"
           sha256sum "$windows" "$linux" > "$checksums"
+          expected=$(sha256sum "$windows" "$linux" "$checksums")
           gh release upload "$tag" "$windows" "$linux" "$checksums" --clobber
           assets=$(gh release view "$tag" --json assets)
           while read -r digest name; do
             jq -e --arg name "$name" --arg digest "sha256:$digest" \
               '.assets | any(.name == $name and .state == "uploaded" and .digest == $digest)' <<< "$assets" >/dev/null
-          done < <(sha256sum "$windows" "$linux" "$checksums")
+          done <<< "$expected"
           gh release edit "$tag" --verify-tag --draft=false
