@@ -1,10 +1,379 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:recording="using:FrameExtracting.App.Recording"
         x:Class="FrameExtracting.App.MainWindow"
         Title="FrameExtracting"
-        Width="440"
-        Height="180">
-  <TextBlock HorizontalAlignment="Center"
-             VerticalAlignment="Center"
-             Text="Capture is not available in this build." />
+        Icon="avares://FrameExtracting.App/Assets/FrameExtracting.ico"
+        Width="1010"
+        Height="780"
+        MinWidth="460"
+        MinHeight="470"
+        RequestedThemeVariant="Dark"
+        Background="#10141D"
+        Foreground="#F1F4FA"
+        FontFamily="Segoe UI Variable Text, Segoe UI, sans-serif"
+        FontSize="14">
+  <Window.Resources>
+    <SolidColorBrush x:Key="CaptureSurface" Color="#181E2A" />
+    <SolidColorBrush x:Key="CaptureField" Color="#111722" />
+    <SolidColorBrush x:Key="CaptureStroke" Color="#2C364A" />
+    <SolidColorBrush x:Key="CaptureText" Color="#F1F4FA" />
+    <SolidColorBrush x:Key="CaptureMuted" Color="#A7B3C8" />
+    <SolidColorBrush x:Key="CaptureAccent" Color="#91CCF8" />
+    <SolidColorBrush x:Key="CaptureRed" Color="#FF7C85" />
+
+    <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#181E2A" />
+    <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#222D3E" />
+    <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#1B2535" />
+    <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#2C364A" />
+    <SolidColorBrush x:Key="ExpanderContentBackground" Color="#181E2A" />
+    <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#2C364A" />
+    <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="#1B2331" />
+    <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled" Color="#273247" />
+    <SolidColorBrush x:Key="ComboBoxForegroundDisabled" Color="#8B99AF" />
+    <SolidColorBrush x:Key="TextControlBackgroundDisabled" Color="#1B2331" />
+    <SolidColorBrush x:Key="TextControlBorderBrushDisabled" Color="#273247" />
+    <SolidColorBrush x:Key="TextControlForegroundDisabled" Color="#8B99AF" />
+    <SolidColorBrush x:Key="RepeatButtonBackgroundDisabled" Color="#1B2331" />
+    <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="#202938" />
+    <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="#2C364A" />
+    <SolidColorBrush x:Key="ButtonForegroundDisabled" Color="#8B99AF" />
+  </Window.Resources>
+
+  <Window.Styles>
+    <Style Selector="Border.capture-card">
+      <Setter Property="Background" Value="{StaticResource CaptureSurface}" />
+      <Setter Property="BorderBrush" Value="{StaticResource CaptureStroke}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="Padding" Value="22" />
+    </Style>
+    <Style Selector="Border.capture-icon">
+      <Setter Property="Width" Value="40" />
+      <Setter Property="Height" Value="40" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="Background" Value="#25334A" />
+    </Style>
+    <Style Selector="Border.capture-divider">
+      <Setter Property="Height" Value="1" />
+      <Setter Property="Background" Value="{StaticResource CaptureStroke}" />
+    </Style>
+    <Style Selector="TextBlock.capture-title">
+      <Setter Property="FontSize" Value="30" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.capture-heading">
+      <Setter Property="FontSize" Value="19" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.capture-label">
+      <Setter Property="Foreground" Value="{StaticResource CaptureMuted}" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.capture-status">
+      <Setter Property="Foreground" Value="{StaticResource CaptureMuted}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="Border.capture-path">
+      <Setter Property="Background" Value="{StaticResource CaptureField}" />
+      <Setter Property="BorderBrush" Value="{StaticResource CaptureStroke}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="10,0" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="MinHeight" Value="38" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Background" Value="{StaticResource CaptureField}" />
+      <Setter Property="BorderBrush" Value="{StaticResource CaptureStroke}" />
+    </Style>
+    <Style Selector="NumericUpDown">
+      <Setter Property="MinHeight" Value="38" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Background" Value="{StaticResource CaptureField}" />
+      <Setter Property="BorderBrush" Value="{StaticResource CaptureStroke}" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="MinHeight" Value="38" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Background" Value="{StaticResource CaptureField}" />
+      <Setter Property="BorderBrush" Value="{StaticResource CaptureStroke}" />
+    </Style>
+    <Style Selector="Button.capture-button">
+      <Setter Property="Background" Value="#232D3F" />
+      <Setter Property="BorderBrush" Value="#34435C" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="13,8" />
+      <Setter Property="MinHeight" Value="38" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.capture-button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#2D3A51" />
+      <Setter Property="BorderBrush" Value="#4B607F" />
+      <Setter Property="Foreground" Value="{StaticResource CaptureText}" />
+    </Style>
+    <Style Selector="Button.capture-button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1A2435" />
+    </Style>
+    <Style Selector="Button.capture-button.record-action">
+      <Setter Property="Background" Value="{StaticResource CaptureRed}" />
+      <Setter Property="Foreground" Value="#281319" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="MinHeight" Value="46" />
+      <Setter Property="FontSize" Value="15" />
+    </Style>
+    <Style Selector="Button.capture-button.record-action:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#FF969E" />
+      <Setter Property="Foreground" Value="#281319" />
+    </Style>
+    <Style Selector="Button.capture-button.record-action:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#E96975" />
+    </Style>
+    <Style Selector="Button.capture-button.replay-action">
+      <Setter Property="Background" Value="#263B54" />
+      <Setter Property="Foreground" Value="{StaticResource CaptureAccent}" />
+    </Style>
+    <Style Selector="Button.capture-button.icon-action">
+      <Setter Property="Width" Value="38" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+
+  </Window.Styles>
+
+  <Grid>
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="28,24,28,28" MaxWidth="1120" Spacing="22">
+        <StackPanel Orientation="Horizontal" Spacing="14">
+          <Border Classes="capture-icon" Width="48" Height="48" CornerRadius="14" Background="#312531">
+            <Grid>
+              <Path HorizontalAlignment="Center" VerticalAlignment="Center" Width="23" Height="23"
+                    Stretch="Uniform" Stroke="{StaticResource CaptureRed}" StrokeThickness="1.7" StrokeLineCap="Round"
+                    Data="M 8,3 L 3,3 L 3,8 M 16,3 L 21,3 L 21,8 M 21,16 L 21,21 L 16,21 M 3,16 L 3,21 L 8,21" />
+              <Ellipse Width="7" Height="7" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Fill="{StaticResource CaptureRed}" />
+            </Grid>
+          </Border>
+          <TextBlock Classes="capture-title" Text="Capture" />
+        </StackPanel>
+
+        <Grid x:Name="CaptureWorkspace" ColumnDefinitions="1.08*,*" RowDefinitions="Auto,0" ColumnSpacing="18" SizeChanged="ArrangeCaptureWorkspace">
+          <StackPanel Spacing="16">
+            <Border Classes="capture-card">
+              <StackPanel Spacing="15">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <Border Classes="capture-icon" Background="#352631">
+                    <Ellipse Width="13" Height="13" HorizontalAlignment="Center" VerticalAlignment="Center"
+                             Fill="{StaticResource CaptureRed}" />
+                  </Border>
+                  <TextBlock Classes="capture-heading" Text="Recording" />
+                </StackPanel>
+
+                <Button x:Name="RecordingButton" Classes="capture-button record-action"
+                        Content="Start recording" Click="ToggleRecording" />
+                <TextBlock x:Name="RecordingStatus" Classes="capture-status" />
+              </StackPanel>
+            </Border>
+
+            <Border Classes="capture-card">
+              <StackPanel Spacing="16">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <Border Classes="capture-icon">
+                    <Path Width="19" Height="19" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
+                          StrokeThickness="1.75" StrokeLineCap="Round" StrokeJoin="Round"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"
+                          Data="M 3,6 L 3,11 L 8,11 M 3,11 A 8,8 0 1 1 6,18 M 12,7 L 12,12 L 15,14" />
+                  </Border>
+                  <TextBlock Classes="capture-heading" Text="Instant replay" />
+                </StackPanel>
+
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                  <StackPanel Spacing="6">
+                    <TextBlock Classes="capture-label" Text="Duration (seconds)" />
+                    <NumericUpDown x:Name="ReplaySeconds" Minimum="5" Maximum="1200" Value="30"
+                                   FormatString="0" AutomationProperties.Name="Replay seconds" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="6">
+                    <TextBlock Classes="capture-label" Text="Storage" />
+                    <ComboBox x:Name="ReplayStorage" SelectedIndex="0" AutomationProperties.Name="Replay storage">
+                      <ComboBoxItem Content="RAM" />
+                      <ComboBoxItem Content="Disk" />
+                    </ComboBox>
+                  </StackPanel>
+                </Grid>
+
+                <CheckBox x:Name="SeparateReplayToggle" Content="Separate replay by window"
+                          ToolTip.Tip="With Follow active window, each window keeps its own resolution." />
+
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                  <Button x:Name="ReplayButton" Classes="capture-button" HorizontalAlignment="Stretch"
+                          Content="Enable replay" Click="ToggleReplay" />
+                  <Button Grid.Column="1" x:Name="SaveReplayButton" Classes="capture-button replay-action"
+                          HorizontalAlignment="Stretch" Content="Save replay" Click="SaveReplay" IsEnabled="False" />
+                </Grid>
+
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <TextBlock x:Name="ReplayStatus" Classes="capture-status" Text="Replay off" />
+                  <TextBlock Grid.Column="1" x:Name="ReplayAvailable" Classes="capture-label"
+                             Foreground="{StaticResource CaptureAccent}" VerticalAlignment="Top" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <Expander x:Name="ShortcutsPanel" IsVisible="False" HorizontalAlignment="Stretch" CornerRadius="12">
+              <Expander.Header>
+                <StackPanel Orientation="Horizontal" Spacing="9">
+                  <Path Width="17" Height="14" Stretch="Uniform" Stroke="{StaticResource CaptureMuted}"
+                        StrokeThickness="1.7" StrokeLineCap="Round"
+                        Data="M 3,6 L 21,6 L 21,18 L 3,18 Z M 6,9 L 7,9 M 10,9 L 11,9 M 14,9 L 15,9 M 17,9 L 18,9 M 7,14 L 17,14" />
+                  <TextBlock Text="Keyboard shortcuts" FontWeight="SemiBold" />
+                </StackPanel>
+              </Expander.Header>
+              <StackPanel Spacing="12">
+                <StackPanel Spacing="6">
+                  <TextBlock Classes="capture-label" Text="Start or stop recording" />
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Button x:Name="RecordingShortcut" Classes="capture-button" HorizontalAlignment="Stretch"
+                            Click="RecordRecordingShortcut" AutomationProperties.Name="Change recording shortcut" />
+                    <Button Grid.Column="1" Classes="capture-button" Content="Clear" Click="ClearRecordingShortcut"
+                            AutomationProperties.Name="Clear recording shortcut" />
+                  </Grid>
+                </StackPanel>
+                <StackPanel Spacing="6">
+                  <TextBlock Classes="capture-label" Text="Save replay" />
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Button x:Name="ReplayShortcut" Classes="capture-button" HorizontalAlignment="Stretch"
+                            Click="RecordReplayShortcut" AutomationProperties.Name="Change save replay shortcut" />
+                    <Button Grid.Column="1" Classes="capture-button" Content="Clear" Click="ClearReplayShortcut"
+                            AutomationProperties.Name="Clear save replay shortcut" />
+                  </Grid>
+                </StackPanel>
+                <TextBlock x:Name="ShortcutStatus" Classes="capture-status" />
+              </StackPanel>
+            </Expander>
+          </StackPanel>
+
+          <Border Grid.Column="1" x:Name="CaptureSettingsCard" Classes="capture-card" VerticalAlignment="Top">
+            <StackPanel Spacing="17">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <Border Classes="capture-icon">
+                  <Path Width="18" Height="18" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
+                        StrokeThickness="1.7" StrokeLineCap="Round"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Data="M 3,5 L 21,5 M 8,2 L 8,8 M 3,12 L 21,12 M 15,9 L 15,15 M 3,19 L 21,19 M 10,16 L 10,22" />
+                </Border>
+                <TextBlock Classes="capture-heading" Text="Capture settings" />
+              </StackPanel>
+
+              <StackPanel Spacing="6">
+                <TextBlock Classes="capture-label" Text="Recording source" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <ComboBox x:Name="SourcePicker" MaxDropDownHeight="380" AutomationProperties.Name="Recording source">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="recording:CaptureSource">
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <Button Grid.Column="1" x:Name="RefreshSourcesButton" Classes="capture-button icon-action"
+                          Click="RefreshSources" AutomationProperties.Name="Refresh capture sources" ToolTip.Tip="Refresh sources">
+                    <Path Width="16" Height="16" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
+                          StrokeThickness="1.65" StrokeLineCap="Round" StrokeJoin="Round"
+                          Data="M 20,9 A 8,8 0 1 0 20,15 M 20,4 L 20,9 L 15,9" />
+                  </Button>
+                </Grid>
+              </StackPanel>
+
+              <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12">
+                <StackPanel Spacing="6">
+                  <TextBlock Classes="capture-label" Text="Video codec" />
+                  <ComboBox x:Name="VideoCodecPicker" AutomationProperties.Name="Video codec"
+                            ToolTip.Tip="Used for manual recordings and instant replay." />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="6">
+                  <TextBlock Classes="capture-label" Text="Resolution" />
+                  <ComboBox x:Name="CaptureResolutionPicker" SelectedIndex="0" AutomationProperties.Name="Capture resolution">
+                    <ComboBoxItem Content="1080p" />
+                    <ComboBoxItem Content="Source resolution" />
+                  </ComboBox>
+                </StackPanel>
+                <StackPanel Grid.Row="1" Spacing="6">
+                  <TextBlock Classes="capture-label" Text="Frame rate" />
+                  <ComboBox x:Name="FrameRate" SelectedIndex="0" AutomationProperties.Name="Recording frame rate">
+                    <ComboBoxItem Content="60 fps" />
+                    <ComboBoxItem Content="30 fps" />
+                  </ComboBox>
+                </StackPanel>
+                <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6">
+                  <TextBlock Classes="capture-label" Text="Video bitrate (Mb/s)" />
+                  <NumericUpDown x:Name="VideoBitrate" Minimum="1" Maximum="200" Value="12" Increment="1"
+                                 FormatString="0" AutomationProperties.Name="Video bitrate in megabits per second" />
+                </StackPanel>
+              </Grid>
+
+              <Border Classes="capture-divider" />
+
+              <StackPanel Spacing="4">
+                <TextBlock Classes="capture-label" Text="Audio" />
+                <StackPanel Orientation="Horizontal" Spacing="18">
+                  <CheckBox x:Name="DesktopAudio" Content="Desktop audio" IsChecked="True" />
+                  <CheckBox x:Name="Microphone" Content="Microphone" />
+                </StackPanel>
+              </StackPanel>
+
+              <StackPanel Spacing="6">
+                <TextBlock Classes="capture-label" Text="Output folder" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <Border Classes="capture-path">
+                    <TextBlock x:Name="OutputFolderLabel" Classes="capture-label" TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                  </Border>
+                  <Button Grid.Column="1" x:Name="FolderButton" Classes="capture-button" Click="ChooseOutputFolder"
+                          AutomationProperties.Name="Choose output folder">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <Path Width="15" Height="13" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
+                            StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                            VerticalAlignment="Center" Data="M 2,7 L 2,19 L 22,19 L 22,8 L 11,8 L 8,5 L 2,5 Z" />
+                      <TextBlock Text="Browse" />
+                    </StackPanel>
+                  </Button>
+                </Grid>
+              </StackPanel>
+
+              <StackPanel Spacing="6">
+                <TextBlock Classes="capture-label" Text="Replay cache folder (Disk mode)" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <Border Classes="capture-path">
+                    <TextBlock x:Name="ReplayFolderLabel" Classes="capture-label" TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                  </Border>
+                  <Button Grid.Column="1" x:Name="ReplayFolderButton" Classes="capture-button"
+                          Content="Browse" Click="ChooseReplayFolder" AutomationProperties.Name="Choose replay cache folder" />
+                </Grid>
+                <TextBlock x:Name="FolderStatus" Classes="capture-status" IsVisible="False" />
+              </StackPanel>
+
+              <StackPanel x:Name="WindowsCaptureControls" Spacing="9" IsVisible="False">
+                <Border Classes="capture-divider" Margin="0,0,0,4" />
+                <CheckBox x:Name="CaptureIndicatorToggle" Content="Show on-screen indicator" />
+                <CheckBox x:Name="StartWithWindowsToggle" Content="Start with Windows" />
+                <CheckBox x:Name="StartAsAdministratorToggle" Content="Start with administrator mode"
+                          ToolTip.Tip="Ask for administrator approval the next time FrameExtracting opens." />
+                <Button Classes="capture-button" Content="Windows border settings" Click="OpenBorderSettings" />
+                <TextBlock x:Name="CaptureOptionsStatus" Classes="capture-status" IsVisible="False" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </Grid>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
 </Window>

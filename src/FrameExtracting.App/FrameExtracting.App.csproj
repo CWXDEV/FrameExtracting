@@ -4,10 +4,30 @@
     <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <UseWindowsCapture Condition="'$(UseWindowsCapture)' == '' and '$(OS)' == 'Windows_NT' and ('$(RuntimeIdentifier)' == '' or '$(RuntimeIdentifier)' == 'win-x64')">true</UseWindowsCapture>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(UseWindowsCapture)' == 'true'">
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <DefineConstants>$(DefineConstants);WINDOWS_CAPTURE</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
+    <AvaloniaResource Include="Assets/FrameExtracting.ico" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.6" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.6" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(UseWindowsCapture)' == 'true'">
+    <PackageReference Include="Microsoft.Toolkit.Uwp.Notifications" Version="7.1.3" />
+    <PackageReference Include="System.Drawing.Common" Version="11.0.0" />
+    <Reference Include="ScreenRecorderLib" HintPath="../../vendor/ScreenRecorderLib/win-x64/ScreenRecorderLib.dll" />
+    <None Include="../../vendor/ScreenRecorderLib/LICENSE" Link="licenses/ScreenRecorderLib.txt"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseWindowsCapture)' != 'true'">
+    <Compile Remove="Recording/Windows*.cs" />
+    <Compile Remove="WindowsSavedNotification.cs" />
   </ItemGroup>
 </Project>

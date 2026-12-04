@@ -1,18 +1,45 @@
+using System;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using FrameExtracting.App.Recording;
 
 namespace FrameExtracting.App;
 
 public partial class App : Application
 {
+    internal string? StartupStatus { get; init; }
+
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            desktop.MainWindow = new MainWindow();
+            IRecordingBackend? backend = null;
+#if WINDOWS_CAPTURE
+            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+            {
+                var windowsBackend = new WindowsRecordingBackend();
+                backend = windowsBackend;
+                desktop.Exit += (_, _) => windowsBackend.Dispose();
+            }
+#endif
+            var window = new MainWindow(backend);
+            desktop.MainWindow = window;
+            if (StartupStatus is { } status)
+            {
+                window.ShowCaptureOptionsStatus(status);
+            }
+            if (OperatingSystem.IsWindows())
+            {
+                window.AttachTray(this);
+                desktop.ShutdownRequested += (_, _) => window.FlushCapturePreferences();
+                if (Array.Exists(desktop.Args ?? [], arg => arg == WindowsStartup.LaunchArgument))
+                {
+                    window.OpenInTray();
+                }
+            }
         }
 
         base.OnFrameworkInitializationCompleted();

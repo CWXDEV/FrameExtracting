@@ -1,0 +1,826 @@
+diff --git a/ScreenRecorderLib/Recorder.cpp b/ScreenRecorderLib/Recorder.cpp
+index 9642a8e..1952b0f 100644
+--- a/ScreenRecorderLib/Recorder.cpp
++++ b/ScreenRecorderLib/Recorder.cpp
+@@ -6,6 +6,25 @@
+ using namespace ScreenRecorderLib;
+ using namespace nlohmann;
+ 
++bool Recorder::SupportsHardwareAv1()
++{
++	if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) {
++		return false;
++	}
++
++	MFT_REGISTER_TYPE_INFO output = { MFMediaType_Video, MFVideoFormat_AV1 };
++	IMFActivate** encoders = nullptr;
++	UINT32 count = 0;
++	HRESULT hr = MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER,
++		MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER, nullptr, &output, &encoders, &count);
++	for (UINT32 i = 0; i < count; ++i) {
++		encoders[i]->Release();
++	}
++	CoTaskMemFree(encoders);
++	MFShutdown();
++	return SUCCEEDED(hr) && count > 0;
++}
++
+ Recorder::Recorder(RecorderOptions^ options)
+ {
+ 	m_Rec = new RecordingManager();
+@@ -33,6 +52,10 @@ void Recorder::SetOptions(RecorderOptions^ options) {
+ 					encoderOptions = new H264_ENCODER_OPTIONS();
+ 					break;
+ 				}
++				case VideoEncoderFormat::AV1: {
++					encoderOptions = new AV1_ENCODER_OPTIONS();
++					break;
++				}
+ 				case VideoEncoderFormat::H265: {
+ 					encoderOptions = new H265_ENCODER_OPTIONS();
+ 					break;
+@@ -679,6 +702,8 @@ HRESULT Recorder::CreateOrUpdateNativeRecordingSource(_In_ RecordingSourceBase^
+ 				DXGI_OUTPUT_DESC desc;
+ 				hr = output->GetDesc(&desc);
+ 				pNativeSource->Type = RecordingSourceType::Display;
++				pNativeSource->SourceWindow = nullptr;
++				pNativeSource->IsClientAreaOnly = false;
+ 				pNativeSource->SourcePath = desc.DeviceName;
+ 				pNativeSource->IsCursorCaptureEnabled = displaySource->IsCursorCaptureEnabled;
+ 				pNativeSource->IsBorderRequired = displaySource->IsBorderRequired;
+@@ -706,7 +731,9 @@ HRESULT Recorder::CreateOrUpdateNativeRecordingSource(_In_ RecordingSourceBase^
+ 			HWND windowHandle = (HWND)(windowSource->Handle.ToPointer());
+ 			if (IsWindow(windowHandle)) {
+ 				pNativeSource->Type = RecordingSourceType::Window;
++				pNativeSource->SourcePath.clear();
+ 				pNativeSource->SourceWindow = windowHandle;
++				pNativeSource->IsClientAreaOnly = windowSource->IsClientAreaOnly;
+ 				pNativeSource->IsCursorCaptureEnabled = windowSource->IsCursorCaptureEnabled;
+ 				pNativeSource->IsBorderRequired = windowSource->IsBorderRequired;
+ 				pNativeSource->SourceApi = RecordingSourceApi::WindowsGraphicsCapture;
+diff --git a/ScreenRecorderLib/Recorder.h b/ScreenRecorderLib/Recorder.h
+index 627348d..dc6e8ac 100644
+--- a/ScreenRecorderLib/Recorder.h
++++ b/ScreenRecorderLib/Recorder.h
+@@ -135,6 +135,7 @@ namespace ScreenRecorderLib {
+ 		static List<RecordableAudioLoopbackDevice^>^ Recorder::GetSystemAudioLoopbackDevices();
+ 		static List<RecordableCamera^>^ GetSystemVideoCaptureDevices();
+ 		static List<RecordableDisplay^>^ GetDisplays();
++		static bool SupportsHardwareAv1();
+ 		static OutputDimensions^ GetOutputDimensionsForRecordingSources(IEnumerable<RecordingSourceBase^>^ recordingSources);
+ 		static List<VideoCaptureFormat^>^ GetSupportedVideoCaptureFormatsForDevice(String^ DevicePath);
+ 		event EventHandler<RecordingCompleteEventArgs^>^ OnRecordingComplete;
+diff --git a/ScreenRecorderLib/RecordingSources.h b/ScreenRecorderLib/RecordingSources.h
+index 4af0a11..2d0f485 100644
+--- a/ScreenRecorderLib/RecordingSources.h
++++ b/ScreenRecorderLib/RecordingSources.h
+@@ -70,6 +70,10 @@ namespace ScreenRecorderLib {
+ 	public:
+ 		event EventHandler<FrameDataRecordedEventArgs^>^ OnFrameRecorded;
+ 		virtual event PropertyChangedEventHandler^ PropertyChanged;
++
++		void UseIdentityOf(RecordingSourceBase^ source) {
++			ID = source->ID;
++		}
+ 		/// <summary>
+ 		/// A unique generated ID for this recording source.
+ 		/// </summary>
+@@ -216,7 +220,10 @@ namespace ScreenRecorderLib {
+ 			Handle = source->Handle;
+ 			IsCursorCaptureEnabled = source->IsCursorCaptureEnabled;
+ 			IsBorderRequired = source->IsBorderRequired;
++			IsClientAreaOnly = source->IsClientAreaOnly;
+ 		}
++		property bool IsClientAreaOnly;
++
+ 		property RecorderApi RecorderApi {
+ 			ScreenRecorderLib::RecorderApi get() {
+ 				return ScreenRecorderLib::RecorderApi::WindowsGraphicsCapture;
+diff --git a/ScreenRecorderLib/VideoEncoders.h b/ScreenRecorderLib/VideoEncoders.h
+index f3954e2..11a48bb 100644
+--- a/ScreenRecorderLib/VideoEncoders.h
++++ b/ScreenRecorderLib/VideoEncoders.h
+@@ -31,7 +31,8 @@ namespace ScreenRecorderLib {
+ 		///<summary>H.264/AVC encoder. </summary>
+ 		H264,
+ 		///<summary>H.265/HEVC encoder. </summary>
+-		H265
++		H265,
++		AV1
+ 	};
+ 
+ 	public interface class IVideoEncoder {
+diff --git a/ScreenRecorderLibNative/CommonTypes.h b/ScreenRecorderLibNative/CommonTypes.h
+index 1d61131..f9b6320 100644
+--- a/ScreenRecorderLibNative/CommonTypes.h
++++ b/ScreenRecorderLibNative/CommonTypes.h
+@@ -309,6 +309,7 @@ public:
+ 	/// Toggles the display of a yellow border around recorded displays and windows when using Windows Graphics Capture on Windows 10 2104 or newer. If false, it will be hidden.
+ 	/// </summary>
+ 	std::optional<bool> IsBorderRequired;
++	bool IsClientAreaOnly = false;
+ 	/// <summary>
+ 	/// Toggles video frame preview on and off for this source.
+ 	/// </summary>
+@@ -716,6 +717,10 @@ public:
+ 	virtual GUID GetVideoEncoderFormat() override { return MFVideoFormat_HEVC; }
+ };
+ 
++struct AV1_ENCODER_OPTIONS : ENCODER_OPTIONS {
++	GUID GetVideoEncoderFormat() override { return MFVideoFormat_AV1; }
++};
++
+ struct SNAPSHOT_OPTIONS {
+ protected:
+ 	std::wstring m_OutputSnapshotsFolderPath = L"";
+diff --git a/ScreenRecorderLibNative/HevcFragmentedSink.h b/ScreenRecorderLibNative/HevcFragmentedSink.h
+new file mode 100644
+index 0000000..07eec61
+--- /dev/null
++++ b/ScreenRecorderLibNative/HevcFragmentedSink.h
+@@ -0,0 +1,165 @@
++#pragma once
++#include <mfapi.h>
++#include <mfidl.h>
++#include <wrl/implements.h>
++#include "HevcSampleDescription.h"
++
++namespace HevcFragmentedSink {
++using Microsoft::WRL::ChainInterfaces;
++using Microsoft::WRL::ClassicCom;
++using Microsoft::WRL::ComPtr;
++using Microsoft::WRL::Make;
++using Microsoft::WRL::RuntimeClass;
++using Microsoft::WRL::RuntimeClassFlags;
++
++// The fragmented MP4 sink accepts H265 as a custom subtype, while encoders expose HEVC.
++
++inline HRESULT TranslateType(IMFMediaType* input, const GUID& from, const GUID& to, IMFMediaType** output)
++{
++	GUID subtype{};
++	HRESULT hr = input->GetGUID(MF_MT_SUBTYPE, &subtype);
++	if (FAILED(hr)) return hr;
++	if (subtype != from) {
++		*output = input;
++		input->AddRef();
++		return S_OK;
++	}
++
++	ComPtr<IMFMediaType> copy;
++	if (FAILED(hr = MFCreateMediaType(&copy))) return hr;
++	if (FAILED(hr = input->CopyAllItems(copy.Get()))) return hr;
++	if (FAILED(hr = copy->SetGUID(MF_MT_SUBTYPE, to))) return hr;
++	*output = copy.Detach();
++	return S_OK;
++}
++
++class VideoStream final : public RuntimeClass<RuntimeClassFlags<ClassicCom>,
++	ChainInterfaces<IMFStreamSink, IMFMediaEventGenerator>, IMFMediaTypeHandler>
++{
++public:
++	VideoStream(IMFMediaSink* parent, IMFStreamSink* stream, IMFMediaTypeHandler* types)
++		: parent(parent), stream(stream), types(types) {}
++
++	STDMETHODIMP GetMediaSink(IMFMediaSink** sink) override { return parent.CopyTo(sink); }
++	STDMETHODIMP GetIdentifier(DWORD* id) override { return stream->GetIdentifier(id); }
++	STDMETHODIMP GetMediaTypeHandler(IMFMediaTypeHandler** handler) override { return QueryInterface(IID_PPV_ARGS(handler)); }
++		STDMETHODIMP ProcessSample(IMFSample* sample) override { return stream->ProcessSample(sample); }
++	STDMETHODIMP PlaceMarker(MFSTREAMSINK_MARKER_TYPE type, const PROPVARIANT* value, const PROPVARIANT* context) override
++	{ return stream->PlaceMarker(type, value, context); }
++	STDMETHODIMP Flush() override { return stream->Flush(); }
++
++	STDMETHODIMP GetEvent(DWORD flags, IMFMediaEvent** event) override { return stream->GetEvent(flags, event); }
++	STDMETHODIMP BeginGetEvent(IMFAsyncCallback* callback, IUnknown* state) override { return stream->BeginGetEvent(callback, state); }
++	STDMETHODIMP EndGetEvent(IMFAsyncResult* result, IMFMediaEvent** event) override { return stream->EndGetEvent(result, event); }
++	STDMETHODIMP QueueEvent(MediaEventType event, REFGUID extendedType, HRESULT status, const PROPVARIANT* value) override
++	{ return stream->QueueEvent(event, extendedType, status, value); }
++
++	STDMETHODIMP IsMediaTypeSupported(IMFMediaType* type, IMFMediaType** closest) override
++	{
++		if (closest) *closest = nullptr;
++		ComPtr<IMFMediaType> translated, closestType;
++		HRESULT hr = TranslateType(type, MFVideoFormat_HEVC, MFVideoFormat_H265, &translated);
++		if (FAILED(hr)) return hr;
++		hr = types->IsMediaTypeSupported(translated.Get(), closest ? closestType.GetAddressOf() : nullptr);
++		if (closestType) {
++			HRESULT converted = TranslateType(closestType.Get(), MFVideoFormat_H265, MFVideoFormat_HEVC, closest);
++			if (FAILED(converted)) return converted;
++		}
++		return hr;
++	}
++	STDMETHODIMP GetMediaTypeCount(DWORD* count) override { return types->GetMediaTypeCount(count); }
++	STDMETHODIMP GetMediaTypeByIndex(DWORD index, IMFMediaType** type) override
++	{
++		ComPtr<IMFMediaType> inner;
++		HRESULT hr = types->GetMediaTypeByIndex(index, &inner);
++		return FAILED(hr) ? hr : TranslateType(inner.Get(), MFVideoFormat_H265, MFVideoFormat_HEVC, type);
++	}
++	STDMETHODIMP SetCurrentMediaType(IMFMediaType* type) override
++	{
++		ComPtr<IMFMediaType> translated;
++		HRESULT hr = TranslateType(type, MFVideoFormat_HEVC, MFVideoFormat_H265, &translated);
++		if (FAILED(hr)) return hr;
++		if (FAILED(hr = SetSampleDescription(translated.Get()))) return hr;
++		return types->SetCurrentMediaType(translated.Get());
++	}
++	STDMETHODIMP GetCurrentMediaType(IMFMediaType** type) override
++	{
++		ComPtr<IMFMediaType> inner;
++		HRESULT hr = types->GetCurrentMediaType(&inner);
++		return FAILED(hr) ? hr : TranslateType(inner.Get(), MFVideoFormat_H265, MFVideoFormat_HEVC, type);
++	}
++	STDMETHODIMP GetMajorType(GUID* type) override { return types->GetMajorType(type); }
++
++private:
++	ComPtr<IMFMediaSink> parent;
++	ComPtr<IMFStreamSink> stream;
++	ComPtr<IMFMediaTypeHandler> types;
++};
++
++class Sink final : public RuntimeClass<RuntimeClassFlags<ClassicCom>,
++	ChainInterfaces<IMFFinalizableMediaSink, IMFMediaSink>>
++{
++public:
++	explicit Sink(IMFFinalizableMediaSink* inner) : inner(inner) {}
++
++	STDMETHODIMP GetCharacteristics(DWORD* flags) override { return inner->GetCharacteristics(flags); }
++	STDMETHODIMP AddStreamSink(DWORD id, IMFMediaType* type, IMFStreamSink** sink) override
++	{ return inner->AddStreamSink(id, type, sink); }
++	STDMETHODIMP RemoveStreamSink(DWORD id) override { return inner->RemoveStreamSink(id); }
++	STDMETHODIMP GetStreamSinkCount(DWORD* count) override { return inner->GetStreamSinkCount(count); }
++	STDMETHODIMP GetStreamSinkByIndex(DWORD index, IMFStreamSink** sink) override
++	{
++		ComPtr<IMFStreamSink> stream;
++		HRESULT hr = inner->GetStreamSinkByIndex(index, &stream);
++		return FAILED(hr) ? hr : Wrap(stream.Get(), sink);
++	}
++	STDMETHODIMP GetStreamSinkById(DWORD id, IMFStreamSink** sink) override
++	{
++		ComPtr<IMFStreamSink> stream;
++		HRESULT hr = inner->GetStreamSinkById(id, &stream);
++		return FAILED(hr) ? hr : Wrap(stream.Get(), sink);
++	}
++	STDMETHODIMP SetPresentationClock(IMFPresentationClock* clock) override { return inner->SetPresentationClock(clock); }
++	STDMETHODIMP GetPresentationClock(IMFPresentationClock** clock) override { return inner->GetPresentationClock(clock); }
++	STDMETHODIMP Shutdown() override { return inner->Shutdown(); }
++	STDMETHODIMP BeginFinalize(IMFAsyncCallback* callback, IUnknown* state) override { return inner->BeginFinalize(callback, state); }
++	STDMETHODIMP EndFinalize(IMFAsyncResult* result) override { return inner->EndFinalize(result); }
++
++private:
++	HRESULT Wrap(IMFStreamSink* stream, IMFStreamSink** output)
++	{
++		ComPtr<IMFMediaTypeHandler> types;
++		HRESULT hr = stream->GetMediaTypeHandler(&types);
++		if (FAILED(hr)) return hr;
++		GUID major{};
++		if (FAILED(hr = types->GetMajorType(&major))) return hr;
++		if (major != MFMediaType_Video) {
++			*output = stream;
++			stream->AddRef();
++			return S_OK;
++		}
++		auto video = Make<VideoStream>(this, stream, types.Get());
++		return video ? video.CopyTo(output) : E_OUTOFMEMORY;
++	}
++
++	ComPtr<IMFFinalizableMediaSink> inner;
++};
++
++inline HRESULT Create(IMFByteStream* stream, IMFMediaType* video, IMFMediaType* audio, IMFMediaSink** output)
++{
++	ComPtr<IMFMediaType> sinkType;
++	HRESULT hr = TranslateType(video, MFVideoFormat_HEVC, MFVideoFormat_H265, &sinkType);
++	if (FAILED(hr)) return hr;
++	ComPtr<IMFMediaSink> sink;
++	if (FAILED(hr = MFCreateFMPEG4MediaSink(stream, sinkType.Get(), audio, &sink))) return hr;
++	ComPtr<IMFFinalizableMediaSink> finalizable;
++	if (FAILED(hr = sink.As(&finalizable))) return hr;
++	auto proxy = Make<Sink>(finalizable.Get());
++	return proxy ? proxy.CopyTo(output) : E_OUTOFMEMORY;
++}
++}
++
++
++
++
++
+diff --git a/ScreenRecorderLibNative/HevcSampleDescription.h b/ScreenRecorderLibNative/HevcSampleDescription.h
+new file mode 100644
+index 0000000..b88bc90
+--- /dev/null
++++ b/ScreenRecorderLibNative/HevcSampleDescription.h
+@@ -0,0 +1,115 @@
++#pragma once
++#include <algorithm>
++#include <array>
++#include <cstdint>
++#include <vector>
++#include <mfapi.h>
++#include <mfidl.h>
++#include <mferror.h>
++#include <wrl/client.h>
++
++namespace HevcFragmentedSink {
++inline void Append16(std::vector<BYTE>& bytes, UINT32 value)
++{
++	bytes.push_back(static_cast<BYTE>(value >> 8));
++	bytes.push_back(static_cast<BYTE>(value));
++}
++
++inline void Append32(std::vector<BYTE>& bytes, UINT32 value)
++{
++	Append16(bytes, value >> 16);
++	Append16(bytes, value);
++}
++
++inline void Set32(std::vector<BYTE>& bytes, size_t offset, UINT32 value)
++{
++	for (size_t i = 0; i < 4; ++i) {
++		bytes[offset + i] = static_cast<BYTE>(value >> (24 - 8 * i));
++	}
++}
++
++inline HRESULT SetSampleDescription(IMFMediaType* type)
++{
++	using Microsoft::WRL::ComPtr;
++	UINT32 length = 0;
++	HRESULT hr = type->GetBlobSize(MF_MT_MPEG_SEQUENCE_HEADER, &length);
++	if (hr == MF_E_ATTRIBUTENOTFOUND) return S_OK;
++	if (FAILED(hr)) return hr;
++
++	std::vector<BYTE> sequence(length);
++	if (FAILED(hr = type->GetBlob(MF_MT_MPEG_SEQUENCE_HEADER, sequence.data(), length, nullptr))) return hr;
++	constexpr std::array<BYTE, 3> marker = {0, 0, 1};
++	std::array<std::vector<BYTE>, 3> sets;
++	auto start = std::search(sequence.cbegin(), sequence.cend(), marker.begin(), marker.end());
++	while (start != sequence.cend()) {
++		start += marker.size();
++		const auto next = std::search(start, sequence.cend(), marker.begin(), marker.end());
++		auto end = next;
++		while (end > start && *(end - 1) == 0) --end;
++		if (end - start >= 2) {
++			const auto unit = (*start >> 1) & 0x3f;
++			if (unit >= 32 && unit <= 34) sets[unit - 32].assign(start, end);
++		}
++		start = next;
++	}
++
++	for (const auto& set : sets) {
++		if (set.empty() || set.size() > UINT16_MAX) return MF_E_INVALIDMEDIATYPE;
++	}
++	std::array<BYTE, 13> sps{};
++	size_t count = 0;
++	int zeros = 0;
++	for (size_t i = 2; i < sets[1].size() && count < sps.size(); ++i) {
++		const auto value = sets[1][i];
++		if (zeros == 2 && value == 3) {
++			zeros = 0;
++			continue;
++		}
++		sps[count++] = value;
++		zeros = value == 0 ? zeros + 1 : 0;
++	}
++	if (count != sps.size()) return MF_E_INVALIDMEDIATYPE;
++
++	UINT32 width = 0, height = 0;
++	if (FAILED(hr = MFGetAttributeSize(type, MF_MT_FRAME_SIZE, &width, &height))) return hr;
++	if (width > UINT16_MAX || height > UINT16_MAX) return MF_E_INVALIDMEDIATYPE;
++
++	// Full stsd followed by the hvc1 visual sample entry for Main 4:2:0 8-bit.
++	std::vector<BYTE> description(16 + 86);
++	Set32(description, 4, 0x73747364); // stsd
++	Set32(description, 12, 1);
++	Set32(description, 20, 0x68766331); // hvc1
++	description[31] = 1; // data reference index
++	description[48] = static_cast<BYTE>(width >> 8);
++	description[49] = static_cast<BYTE>(width);
++	description[50] = static_cast<BYTE>(height >> 8);
++	description[51] = static_cast<BYTE>(height);
++	Set32(description, 52, 0x00480000);
++	Set32(description, 56, 0x00480000);
++	description[65] = 1; // frame count
++	description[99] = 0x18;
++	description[100] = 0xff;
++	description[101] = 0xff;
++
++	const auto config = description.size();
++	Append32(description, 0);
++	Append32(description, 0x68766343); // hvcC
++	description.push_back(1);
++	description.insert(description.end(), sps.begin() + 1, sps.end());
++	Append16(description, 0xf000);
++	description.insert(description.end(), {0xfc, 0xfd, 0xf8, 0xf8, 0, 0});
++	description.push_back(static_cast<BYTE>((((sps[0] >> 1) & 7) + 1) << 3 | (sps[0] & 1) << 2 | 3));
++	description.push_back(3);
++	for (size_t i = 0; i < sets.size(); ++i) {
++		description.push_back(static_cast<BYTE>(0x80 | (32 + i)));
++		Append16(description, 1);
++		Append16(description, static_cast<UINT32>(sets[i].size()));
++		description.insert(description.end(), sets[i].begin(), sets[i].end());
++	}
++	Set32(description, config, static_cast<UINT32>(description.size() - config));
++	Set32(description, 16, static_cast<UINT32>(description.size() - 16));
++	Set32(description, 0, static_cast<UINT32>(description.size()));
++	return type->SetBlob(MF_MT_MPEG4_SAMPLE_DESCRIPTION, description.data(), static_cast<UINT32>(description.size()));
++}
++}
++
+diff --git a/ScreenRecorderLibNative/OutputManager.cpp b/ScreenRecorderLibNative/OutputManager.cpp
+index 6ec1164..77314d4 100644
+--- a/ScreenRecorderLibNative/OutputManager.cpp
++++ b/ScreenRecorderLibNative/OutputManager.cpp
+@@ -1,4 +1,5 @@
+ #include "OutputManager.h"
++#include "HevcFragmentedSink.h"
+ #include "screengrab.h"
+ #include <ppltasks.h> 
+ #include <concrt.h>
+@@ -414,7 +415,10 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
+ 
+ 	//Creates a streaming writer
+ 	CComPtr<IMFMediaSink> pMp4StreamSink = nullptr;
+-	if (GetEncoderOptions()->IsFragmentedMp4Enabled()) {
++	if (GetEncoderOptions()->IsFragmentedMp4Enabled() && GetEncoderOptions()->GetVideoEncoderFormat() == MFVideoFormat_HEVC) {
++		RETURN_ON_BAD_HR(HevcFragmentedSink::Create(pOutStream, pVideoMediaTypeOut, pAudioMediaTypeOut, &pMp4StreamSink));
++	}
++	else if (GetEncoderOptions()->IsFragmentedMp4Enabled()) {
+ 		RETURN_ON_BAD_HR(MFCreateFMPEG4MediaSink(pOutStream, pVideoMediaTypeOut, pAudioMediaTypeOut, &pMp4StreamSink));
+ 	}
+ 	else {
+@@ -425,6 +429,11 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
+ 	RETURN_ON_BAD_HR(MFCreateAttributes(&pAttributes, 7));
+ 	RETURN_ON_BAD_HR(pAttributes->SetGUID(MF_TRANSCODE_CONTAINERTYPE, GetEncoderOptions()->IsFragmentedMp4Enabled() ? MFTranscodeContainerType_FMPEG4 : MFTranscodeContainerType_MPEG4));
+ 	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, GetEncoderOptions()->IsHardwareEncodingEnabled()));
++	if (GetEncoderOptions()->GetVideoEncoderFormat() == MFVideoFormat_AV1) {
++		// MF_READWRITE_USE_ONLY_HARDWARE_TRANSFORMS, available from Windows 11 25H2.
++		constexpr GUID hardwareOnly = { 0xf9074427, 0xbf8b, 0x4f69, { 0xbb, 0xaf, 0x52, 0x49, 0x69, 0x05, 0x6f, 0xb6 } };
++		RETURN_ON_BAD_HR(pAttributes->SetUINT32(hardwareOnly, TRUE));
++	}
+ 	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_MPEG4SINK_MOOV_BEFORE_MDAT, GetEncoderOptions()->IsFastStartEnabled()));
+ 	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_LOW_LATENCY, GetEncoderOptions()->IsLowLatencyModeEnabled()));
+ 	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, GetEncoderOptions()->IsThrottlingDisabled()));
+diff --git a/ScreenRecorderLibNative/RecordingManager.cpp b/ScreenRecorderLibNative/RecordingManager.cpp
+index 0f72681..633e314 100644
+--- a/ScreenRecorderLibNative/RecordingManager.cpp
++++ b/ScreenRecorderLibNative/RecordingManager.cpp
+@@ -593,6 +593,10 @@ REC_RESULT RecordingManager::StartRecorderLoop(_In_ const std::vector<RECORDING_
+ 		if (!m_IsPaused || IsAnySourcePreviewsActive()) {
+ 			// Get new frame
+ 			hr = m_CaptureManager->AcquireNextFrame(m_TimelineManager->GetTimeUntilNextFrame100Nanos(), MAX_FRAME_LENGTH_100_NANOS, token, &capturedFrame);
++			if (token.is_canceled()) {
++				hr = S_OK;
++				break;
++			}
+ 			if (SUCCEEDED(hr)) {
+ 				m_TimelineManager->OnVideoFrame();
+ 				if (capturedFrame.FrameUpdateCount > 0) {
+diff --git a/ScreenRecorderLibNative/ScreenCaptureManager.cpp b/ScreenRecorderLibNative/ScreenCaptureManager.cpp
+index a4737b8..36a97b4 100644
+--- a/ScreenRecorderLibNative/ScreenCaptureManager.cpp
++++ b/ScreenRecorderLibNative/ScreenCaptureManager.cpp
+@@ -298,15 +298,18 @@ HRESULT ScreenCaptureManager::AcquireNextFrame(_In_  INT64 timeUntilNextFrame100
+ 		});
+ 
+ 	DWORD syncTimeout = GetNextSyncTimeout();
++	constexpr DWORD cancellationPollMillis = 50;
+ 
+ 	while (true)
+ 	{
+ 		// Try to acquire keyed mutex in order to access shared surface
+-		hr = m_KeyMutex->AcquireSync(1, syncTimeout);
++		hr = m_KeyMutex->AcquireSync(1, token.is_cancelable() ? min(syncTimeout, cancellationPollMillis) : syncTimeout);
+ 		if (token.is_canceled()) {
+ 			LOG_DEBUG("AcquireNextFrame was cancelled");
+-			hr = S_FALSE;
+-			break;
++			if (hr == S_OK) {
++				m_KeyMutex->ReleaseSync(0);
++			}
++			return S_FALSE;
+ 		}
+ 
+ 		if (hr == static_cast<HRESULT>(WAIT_TIMEOUT)) {
+@@ -801,6 +804,7 @@ DWORD WINAPI CaptureThreadProc(_In_ void *Param)
+ 	bool isSharedSurfaceDirty = false;
+ 	bool isSourceDirty = false;
+ 	bool waitToProcessCurrentFrame = false;
++	HWND sourceWindowHandle = nullptr;
+ 
+ 	hr = CoInitializeEx(nullptr, COINITBASE_MULTITHREADED | COINIT_DISABLE_OLE1DDE);
+ 	if (FAILED(hr)) {
+@@ -812,6 +816,13 @@ Start:
+ 	{
+ 		try
+ 		{
++			waitToProcessCurrentFrame = false;
++			sourceWindowHandle = pSource->SourceWindow;
++			const auto sourcePath = pSource->SourcePath;
++			const auto sourceStream = pSource->SourceStream;
++			auto IsSourceChanged([sourceStream, sourcePath, sourceWindowHandle](RECORDING_SOURCE *source) {
++				return source->SourcePath != sourcePath || source->SourceStream != sourceStream || source->SourceWindow != sourceWindowHandle;
++			});
+ 			std::unique_ptr<CaptureBase> pRecordingSourceCapture = nullptr;
+ 			// D3D objects
+ 			CComPtr<ID3D11Texture2D> SharedSurf = nullptr;
+@@ -852,6 +863,10 @@ Start:
+ 			}
+ 			hr = pRecordingSourceCapture->StartCapture(*pSource);
+ 
++			if (IsSourceChanged(pSource)) {
++				isSourceDirty = true;
++				goto Start;
++			}
+ 			if (FAILED(hr))
+ 			{
+ 				LOG_ERROR(L"Failed to start capture");
+@@ -866,12 +881,6 @@ Start:
+ 			}
+ 			SIZE frameSize = SIZE{ RectWidth(pSourceData->FrameCoordinates),RectHeight(pSourceData->FrameCoordinates) };
+ 			SIZE sourceOutputSize = pSource->OutputSize.value_or(frameSize);
+-			const IStream *sourceStream = pSource->SourceStream;
+-			const std::wstring sourcePath = pSource->SourcePath;
+-			const HWND sourceWindowHandle = pSource->SourceWindow;
+-			auto IsSourceChanged([sourceStream, sourcePath, sourceWindowHandle](RECORDING_SOURCE *source) {
+-				return source->SourcePath != sourcePath || source->SourceStream != sourceStream || source->SourceWindow != sourceWindowHandle;
+-			});
+ 			auto IsSourceOutputSizeChanged([&sourceOutputSize, &pSourceData, &frameSize](RECORDING_SOURCE *source) {
+ 				auto currentSize = source->OutputSize.value_or(frameSize);
+ 				return sourceOutputSize.cx != currentSize.cx
+@@ -1046,6 +1055,16 @@ Start:
+ 		}
+ 	}
+ Exit:
++	if (sourceWindowHandle && FAILED(hr) && (hr == E_ABORT || !IsWindow(sourceWindowHandle))) {
++		// A closed window can be replaced by a dynamic source update while the encoder stays active.
++		hr = E_ABORT;
++		while (WaitForSingleObjectEx(pData->TerminateThreadsEvent, 50, FALSE) == WAIT_TIMEOUT) {
++			if (pSource->SourceWindow != sourceWindowHandle) {
++				isSourceDirty = true;
++				goto Start;
++			}
++		}
++	}
+ 	if (pData->ThreadResult) {
+ 		//E_ABORT is returned when the capture loop should be stopped, but the recording continue. On other errors, we check how to handle them.
+ 		if (hr == E_ABORT) {
+@@ -1419,4 +1438,4 @@ void ProcessCaptureHRESULT(_In_ HRESULT hr, _Inout_ CAPTURE_RESULT *pResult, _In
+ 			pResult->Error = L"Unexpected error, aborting capture";
+ 			break;
+ 	}
+-}
+\ No newline at end of file
++}
+diff --git a/ScreenRecorderLibNative/WindowsGraphicsCapture.cpp b/ScreenRecorderLibNative/WindowsGraphicsCapture.cpp
+index d80deec..525c567 100644
+--- a/ScreenRecorderLibNative/WindowsGraphicsCapture.cpp
++++ b/ScreenRecorderLibNative/WindowsGraphicsCapture.cpp
+@@ -23,6 +23,38 @@ namespace winrt
+ 	using namespace Windows::UI::Composition;
+ }
+ 
++static std::optional<RECT> GetClientAreaInCapture(HWND window, std::optional<SIZE> frameSize = std::nullopt)
++{
++	RECT frame{};
++	if (IsIconic(window) ||
++		FAILED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &frame, sizeof(frame)))) {
++		return std::nullopt;
++	}
++	// After a style or size change, a queued frame can still have the old window bounds.
++	if (frameSize && (frameSize->cx != RectWidth(frame) || frameSize->cy != RectHeight(frame))) {
++		return std::nullopt;
++	}
++
++	// DWM frame bounds are in physical pixels, including on a scaled monitor.
++	const auto previousDpi = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
++	RECT client{};
++	POINT origin{};
++	const bool mapped = GetClientRect(window, &client) && ClientToScreen(window, &origin);
++	if (previousDpi) {
++		SetThreadDpiAwarenessContext(previousDpi);
++	}
++	if (!mapped) {
++		return std::nullopt;
++	}
++
++	OffsetRect(&client, origin.x, origin.y);
++	if (!IntersectRect(&client, &client, &frame)) {
++		return std::nullopt;
++	}
++	OffsetRect(&client, -frame.left, -frame.top);
++	return client;
++}
++
+ WindowsGraphicsCapture::WindowsGraphicsCapture() :
+ 	CaptureBase(),
+ 	m_CaptureItem(nullptr),
+@@ -91,9 +123,6 @@ HRESULT WindowsGraphicsCapture::WriteNextFrameToSharedSurface(_In_ DWORD timeout
+ 	if (pTexture) {
+ 		m_CurrentData.Frame = pTexture;
+ 		QueryPerformanceCounter(&m_CurrentData.Timestamp);
+-		D3D11_TEXTURE2D_DESC desc;
+-		pTexture->GetDesc(&desc);
+-		m_CurrentData.ContentSize = SIZE{ static_cast<long>(desc.Width),static_cast<long>(desc.Height) };
+ 		hr = S_OK;
+ 	}
+ 	else if (m_LastSampleReceivedTimeStamp.QuadPart >= m_CurrentData.Timestamp.QuadPart) {
+@@ -111,8 +140,8 @@ HRESULT WindowsGraphicsCapture::WriteNextFrameToSharedSurface(_In_ DWORD timeout
+ 			LOG_ERROR("Recording source cannot be NULL");
+ 			return E_FAIL;
+ 		}
+-		int cursorOffsetX = 0;
+-		int cursorOffsetY = 0;
++		int cursorOffsetX = -m_ClientOrigin.x;
++		int cursorOffsetY = -m_ClientOrigin.y;
+ 		float cursorScaleX = 1.0;
+ 		float cursorScaleY = 1.0;
+ 
+@@ -126,14 +155,33 @@ HRESULT WindowsGraphicsCapture::WriteNextFrameToSharedSurface(_In_ DWORD timeout
+ 				pProcessedTexture.Attach(pCroppedTexture);
+ 			}
+ 			pProcessedTexture->GetDesc(&frameDesc);
+-			cursorOffsetX = 0 - recordingSource->SourceRect.value().left;
+-			cursorOffsetY = 0 - recordingSource->SourceRect.value().top;
++			cursorOffsetX -= recordingSource->SourceRect.value().left;
++			cursorOffsetY -= recordingSource->SourceRect.value().top;
+ 		}
+ 		RECT contentRect = destinationRect;
+-		if (m_RecordingSource
+-			&& (RectWidth(destinationRect) != frameDesc.Width || RectHeight(destinationRect) != frameDesc.Height)) {
++		auto stretch = recordingSource->Stretch;
++		if (stretch == TextureStretchMode::UniformToFill) {
++			const double targetAspect = static_cast<double>(RectWidth(destinationRect)) / RectHeight(destinationRect);
++			const LONG width = static_cast<LONG>(frameDesc.Width);
++			const LONG height = static_cast<LONG>(frameDesc.Height);
++			const LONG cropWidth = min(width, max(1L, lround(height * targetAspect)));
++			const LONG cropHeight = min(height, max(1L, lround(width / targetAspect)));
++			const LONG left = (width - cropWidth) / 2;
++			const LONG top = (height - cropHeight) / 2;
++			if (cropWidth != width || cropHeight != height) {
++				CComPtr<ID3D11Texture2D> croppedTexture;
++				RETURN_ON_BAD_HR(hr = m_TextureManager->CropTexture(pProcessedTexture,
++					RECT{ left, top, left + cropWidth, top + cropHeight }, &croppedTexture));
++				pProcessedTexture = croppedTexture;
++				pProcessedTexture->GetDesc(&frameDesc);
++				cursorOffsetX -= left;
++				cursorOffsetY -= top;
++			}
++			stretch = TextureStretchMode::Fill;
++		}
++		if (RectWidth(destinationRect) != frameDesc.Width || RectHeight(destinationRect) != frameDesc.Height) {
+ 			ID3D11Texture2D *pResizedTexture;
+-			RETURN_ON_BAD_HR(hr = m_TextureManager->ResizeTexture(pProcessedTexture, SIZE{ RectWidth(destinationRect),RectHeight(destinationRect) }, m_RecordingSource->Stretch, &pResizedTexture, &contentRect));
++			RETURN_ON_BAD_HR(hr = m_TextureManager->ResizeTexture(pProcessedTexture, SIZE{ RectWidth(destinationRect),RectHeight(destinationRect) }, stretch, &pResizedTexture, &contentRect));
+ 			int prescaleWidth = frameDesc.Width;
+ 			int prescaleHeight = frameDesc.Height;
+ 			pProcessedTexture.Release();
+@@ -199,6 +247,8 @@ HRESULT WindowsGraphicsCapture::StartCapture(_In_ RECORDING_SOURCE_BASE &recordi
+ 		return E_FAIL;
+ 	}
+ 	m_RecordingSource = &recordingSource;
++	m_ClientWindow = recordingSource.Type == RecordingSourceType::Window && recordingSource.IsClientAreaOnly
++		? recordingSource.SourceWindow : nullptr;
+ 	hr = GetCaptureItem(recordingSource, &m_CaptureItem);
+ 	if (SUCCEEDED(hr)) {
+ 		// Get DXGI device
+@@ -280,6 +330,12 @@ HRESULT WindowsGraphicsCapture::GetNativeSize(_In_ RECORDING_SOURCE_BASE &record
+ 	{
+ 		case RecordingSourceType::Window:
+ 		{
++			if (recordingSource.IsClientAreaOnly) {
++				if (const auto client = GetClientAreaInCapture(recordingSource.SourceWindow)) {
++					*nativeMediaSize = SIZE{ RectWidth(*client), RectHeight(*client) };
++					break;
++				}
++			}
+ 			RECT windowRect{};
+ 			if (IsIconic(recordingSource.SourceWindow)) {
+ 				WINDOWPLACEMENT placement{};
+@@ -445,7 +501,6 @@ HRESULT WindowsGraphicsCapture::ProcessRecordingTimeout(_Inout_ GRAPHICS_FRAME_D
+ 				pData->Frame->GetDesc(&desc);
+ 				windowSize = SIZE{ static_cast<long>(desc.Width),static_cast<long>(desc.Height) };
+ 			}
+-			pData->ContentSize = windowSize;
+ 			m_TextureManager->BlankTexture(pData->Frame, RECT{ 0,0,windowSize.cx,windowSize.cy });
+ 			QueryPerformanceCounter(&pData->Timestamp);
+ 			return S_OK;
+@@ -510,58 +565,57 @@ HRESULT WindowsGraphicsCapture::GetNextFrame(_In_ DWORD timeoutMillis, _Inout_ G
+ 		}
+ 		if (frame) {
+ 			MeasureExecutionTime measureGetFrame(L"WindowsGraphicsManager::GetNextFrame");
+-			if (frame.ContentSize().Width != pData->ContentSize.cx
+-					|| frame.ContentSize().Height != pData->ContentSize.cy) {
+-
+-				RETURN_ON_BAD_HR(hr = RecreateFramePool(pData, frame.ContentSize()));
+-
+-				/*
+-				* If the recording is started on a minimized window, we will have guesstimated a size for it when starting the recording.
+-				* In this instance we continue to use this size instead of the Direct3D11CaptureFrame::ContentSize(), as it may differ by a few pixels
+-				* due to windows 10 window borders and trigger a resize, which leads to blurry recordings.
+-				*/
+-				auto newFrameSize = (!m_HaveDeliveredFirstFrame && pData->ContentSize.cx > 0) ? winrt::SizeInt32{ pData->ContentSize.cx, pData->ContentSize.cy } : frame.ContentSize();
+-				auto surfaceTexture = Graphics::Capture::Util::GetDXGIInterfaceFromObject<ID3D11Texture2D>(frame.Surface());
+-				D3D11_TEXTURE2D_DESC newFrameDesc;
+-				surfaceTexture->GetDesc(&newFrameDesc);
+-				newFrameDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+-				newFrameDesc.Width = newFrameSize.Width;
+-				newFrameDesc.Height = newFrameSize.Height;
+-				SafeRelease(&pData->Frame);
+-				hr = m_Device->CreateTexture2D(&newFrameDesc, nullptr, &pData->Frame);
+-				if (FAILED(hr))
+-				{
+-					LOG_ERROR(L"Failed to create texture");
+-					return hr;
+-				}
+-
+-				measureGetFrame.SetName(L"WindowsGraphicsManager::GetNextFrame recreated");
++			QueryPerformanceCounter(&pData->Timestamp);
++			const auto size = frame.ContentSize();
++			if (size.Width <= 0 || size.Height <= 0) {
++				return DXGI_ERROR_WAIT_TIMEOUT;
++			}
++			if (size.Width != pData->ContentSize.cx || size.Height != pData->ContentSize.cy) {
++				RETURN_ON_BAD_HR(RecreateFramePool(pData, size));
+ 
+ 				//Some times the size of the first frame is wrong when recording windows, so we just skip it and get a new after resizing the frame pool.
+-				if (m_RecordingSource->Type == RecordingSourceType::Window
+-					&& !m_HaveDeliveredFirstFrame)
+-				{
++				if (m_RecordingSource->Type == RecordingSourceType::Window && !m_HaveDeliveredFirstFrame) {
+ 					m_HaveDeliveredFirstFrame = true;
+-					frame.Close();
+-					return GetNextFrame(timeoutMillis, pData);
++					return DXGI_ERROR_WAIT_TIMEOUT;
+ 				}
+ 			}
+ 
+-			D3D11_TEXTURE2D_DESC desc;
+-			pData->Frame->GetDesc(&desc);
+-
+-			D3D11_BOX sourceRegion;
+-			RtlZeroMemory(&sourceRegion, sizeof(sourceRegion));
+-			sourceRegion.left = 0;
+-			sourceRegion.right = min(frame.ContentSize().Width, (int)desc.Width);
+-			sourceRegion.top = 0;
+-			sourceRegion.bottom = min(frame.ContentSize().Height, (int)desc.Height);
+-			sourceRegion.front = 0;
+-			sourceRegion.back = 1;
+ 			auto surfaceTexture = Graphics::Capture::Util::GetDXGIInterfaceFromObject<ID3D11Texture2D>(frame.Surface());
++			D3D11_TEXTURE2D_DESC surfaceDesc;
++			surfaceTexture->GetDesc(&surfaceDesc);
++			if (size.Width > static_cast<int>(surfaceDesc.Width) || size.Height > static_cast<int>(surfaceDesc.Height)) {
++				// The frame pool may still be delivering a frame from before it was resized.
++				return DXGI_ERROR_WAIT_TIMEOUT;
++			}
++
++			RECT region{ 0, 0, size.Width, size.Height };
++			if (m_ClientWindow) {
++				const auto client = GetClientAreaInCapture(m_ClientWindow, SIZE{ size.Width, size.Height });
++				if (!client) {
++					return DXGI_ERROR_WAIT_TIMEOUT;
++				}
++				region = *client;
++			}
++
++			D3D11_TEXTURE2D_DESC frameDesc{};
++			if (pData->Frame) {
++				pData->Frame->GetDesc(&frameDesc);
++			}
++			if (frameDesc.Width != RectWidth(region) || frameDesc.Height != RectHeight(region)) {
++				surfaceDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
++				surfaceDesc.Width = RectWidth(region);
++				surfaceDesc.Height = RectHeight(region);
++				SafeRelease(&pData->Frame);
++				RETURN_ON_BAD_HR(m_Device->CreateTexture2D(&surfaceDesc, nullptr, &pData->Frame));
++			}
++
++			const D3D11_BOX sourceRegion{
++				static_cast<UINT>(region.left), static_cast<UINT>(region.top), 0,
++				static_cast<UINT>(region.right), static_cast<UINT>(region.bottom), 1
++			};
+ 			m_DeviceContext->CopySubresourceRegion(pData->Frame, 0, 0, 0, 0, surfaceTexture.get(), 0, &sourceRegion);
++			m_ClientOrigin = POINT{ region.left, region.top };
+ 			m_HaveDeliveredFirstFrame = true;
+-			QueryPerformanceCounter(&pData->Timestamp);
+ 			frame.Close();
+ 			hr = S_OK;
+ 		}
+@@ -578,4 +632,4 @@ HRESULT WindowsGraphicsCapture::GetNextFrame(_In_ DWORD timeoutMillis, _Inout_ G
+ 		hr = HRESULT_FROM_WIN32(dwErr);
+ 	}
+ 	return hr;
+-}
+\ No newline at end of file
++}
+diff --git a/ScreenRecorderLibNative/WindowsGraphicsCapture.h b/ScreenRecorderLibNative/WindowsGraphicsCapture.h
+index 0a67aaf..4c56bb1 100644
+--- a/ScreenRecorderLibNative/WindowsGraphicsCapture.h
++++ b/ScreenRecorderLibNative/WindowsGraphicsCapture.h
+@@ -31,6 +31,8 @@ private:
+ 	winrt::Windows::Graphics::Capture::GraphicsCaptureSession m_session;
+ 
+ 	std::unique_ptr<MouseManager> m_MouseManager;
++	HWND m_ClientWindow = nullptr;
++	POINT m_ClientOrigin{};
+ 	int m_CursorOffsetX;
+ 	int m_CursorOffsetY;
+ 	float m_CursorScaleX;

@@ -1,8 +1,567 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Platform;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using FrameExtracting.App.Recording;
 
 namespace FrameExtracting.App;
 
 public partial class MainWindow : Window
 {
-    public MainWindow() => InitializeComponent();
+    private readonly IRecordingBackend? _backend;
+    private IRecordingSession? _session;
+    private IReplaySession? _replay;
+    private Task _replayRun = Task.CompletedTask;
+    private bool _recordingRequested;
+    private bool _stoppingRecording;
+    private readonly DispatcherTimer _replayTimer;
+    private bool _stoppingReplay;
+    private bool _savingReplay;
+    private bool _closing;
+    private bool _pickingFolder;
+    private bool _compactLayout;
+    private TrayIcon? _trayIcon;
+    private readonly NativeMenuItem _trayRecording = new();
+    private readonly NativeMenuItem _trayReplay = new();
+    private readonly NativeMenuItem _traySaveReplay = new("Save replay");
+    private string _replayFolder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FrameExtracting", "ReplayCache");
+    private string _outputFolder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "FrameExtracting");
+
+    public MainWindow() : this(null) { }
+
+    internal MainWindow(IRecordingBackend? backend, string? capturePreferencesPath = null)
+    {
+        InitializeComponent();
+        _backend = backend;
+        _capturePreferencesPath = capturePreferencesPath ?? CapturePreferences.DefaultPath;
+        WindowsCaptureControls.IsVisible = OperatingSystem.IsWindows() && backend is not null;
+        CaptureIndicatorToggle.IsCheckedChanged += (_, _) => UpdateCaptureIndicator();
+        Closed += (_, _) => _captureIndicator?.Close();
+        Closed += (_, _) => _restoreReplayTimer.Stop();
+        SetOutputFolder(_outputFolder);
+        SetReplayFolder(_replayFolder);
+        _replayTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _replayTimer.Tick += (_, _) => UpdateReplayAvailability();
+        ReplayStorage.SelectionChanged += (_, _) => UpdateControls();
+        Closing += OnClosing;
+        Opened += (_, _) => InitializeShortcuts();
+        Opened += RestoreReplayOnOpen;
+        SourcePicker.SelectionChanged += (_, _) => UpdateControls();
+        if (backend is null)
+        {
+            RecordingStatus.Text = "This build supports capture on Windows 11 x64.";
+            UpdateControls();
+            return;
+        }
+
+        VideoCodecPicker.ItemsSource = backend.VideoCodecs;
+        RestoreCapturePreferences();
+        RefreshSources(this, new RoutedEventArgs());
+        TrackCapturePreferences();
+        InitializeStartupOption();
+    }
+
+
+    private void ArrangeCaptureWorkspace(object? sender, SizeChangedEventArgs args)
+    {
+        var compact = args.NewSize.Width < 734;
+        if (_compactLayout == compact)
+        {
+            return;
+        }
+
+        _compactLayout = compact;
+        CaptureWorkspace.ColumnDefinitions[1].Width = compact ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        CaptureWorkspace.RowDefinitions[1].Height = compact ? GridLength.Auto : new GridLength(0);
+        CaptureWorkspace.ColumnSpacing = compact ? 0 : 18;
+        CaptureWorkspace.RowSpacing = compact ? 18 : 0;
+        Grid.SetColumn(CaptureSettingsCard, compact ? 0 : 1);
+        Grid.SetRow(CaptureSettingsCard, compact ? 1 : 0);
+    }
+
+    internal void AttachTray(Application application)
+    {
+        var open = new NativeMenuItem("Open FrameExtracting");
+        var quit = new NativeMenuItem("Quit");
+        using var iconStream = AssetLoader.Open(new Uri("avares://FrameExtracting.App/Assets/FrameExtracting.ico"));
+        var icon = new TrayIcon
+        {
+            Icon = new WindowIcon(iconStream),
+            ToolTipText = "FrameExtracting",
+            Menu = new NativeMenu
+            {
+                Items = { open, _trayRecording, _trayReplay, _traySaveReplay, new NativeMenuItemSeparator(), quit }
+            }
+        };
+
+        _trayIcon = icon;
+        icon.Clicked += (_, _) => ShowFromTray();
+        open.Click += (_, _) => ShowFromTray();
+        _trayRecording.Click += (_, _) => ToggleRecording(null, new RoutedEventArgs());
+        _trayReplay.Click += (_, _) => ToggleReplay(null, new RoutedEventArgs());
+        _traySaveReplay.Click += (_, _) => SaveReplay(null, new RoutedEventArgs());
+        quit.Click += (_, _) =>
+        {
+            _closing = true;
+            Close();
+        };
+        TrayIcon.SetIcons(application, new TrayIcons { icon });
+        UpdateTray();
+    }
+
+    private void ShowFromTray()
+    {
+        if (_closing)
+        {
+            return;
+        }
+
+        Show();
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+
+        Activate();
+    }
+
+    private void UpdateTray()
+    {
+        if (_trayIcon is null)
+        {
+            return;
+        }
+
+        _trayRecording.Header = (string)RecordingButton.Content!;
+        _trayRecording.IsEnabled = !_closing && RecordingButton.IsEnabled;
+        _trayReplay.Header = (string)ReplayButton.Content!;
+        _trayReplay.IsEnabled = !_closing && ReplayButton.IsEnabled;
+        _traySaveReplay.IsEnabled = !_closing && SaveReplayButton.IsEnabled;
+        _trayIcon.ToolTipText = _session is not null ? "FrameExtracting · Recording"
+            : _replay is not null ? "FrameExtracting · Replay enabled" : "FrameExtracting";
+    }
+
+
+    private void RefreshSources(object? sender, RoutedEventArgs args)
+    {
+        if (_backend is null)
+        {
+            return;
+        }
+
+        var selected = SourcePicker.SelectedItem as CaptureSource;
+        _refreshingSources = true;
+        try
+        {
+            var sources = _backend.GetSources();
+            var matches = sources.Where(source => CaptureSourcePreference.FromSource(source) == _preferredSource).ToArray();
+            var current = selected is null ? null
+                : sources.FirstOrDefault(source => source.Kind == selected.Kind && source.Id == selected.Id);
+            var keepCurrent = selected is not null && CaptureSourcePreference.FromSource(selected) == _preferredSource
+                ? current : null;
+            SourcePicker.ItemsSource = sources;
+            SourcePicker.SelectedItem = keepCurrent ?? (matches.Length == 1 ? matches[0] : null)
+                ?? sources.FirstOrDefault(source => source.Kind == CaptureSourceKind.ActiveWindow)
+                ?? current ?? sources.FirstOrDefault();
+            RecordingStatus.Text = sources.Count == 0 ? "No displays or windows are available." : "Ready";
+        }
+        catch (Exception error)
+        {
+            SourcePicker.ItemsSource = null;
+            RecordingStatus.Text = $"Could not list capture sources. {error.Message}";
+        }
+        finally
+        {
+            _refreshingSources = false;
+        }
+
+        UpdateControls();
+    }
+
+    private async void ChooseOutputFolder(object? sender, RoutedEventArgs args)
+    {
+        if (await PickFolderAsync("Choose output folder", _outputFolder, _replayFolder) is { } path)
+        {
+            SetOutputFolder(path);
+            ScheduleCapturePreferencesSave();
+        }
+    }
+
+    private async Task<string?> PickFolderAsync(string title, string currentPath, string otherPath)
+    {
+        _pickingFolder = true;
+        FolderStatus.IsVisible = false;
+        try
+        {
+            var startPath = Directory.Exists(currentPath) ? currentPath : Path.GetDirectoryName(currentPath);
+            using var startFolder = string.IsNullOrEmpty(startPath)
+                ? null
+                : await StorageProvider.TryGetFolderFromPathAsync(startPath);
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = title,
+                AllowMultiple = false,
+                SuggestedStartLocation = startFolder
+            });
+            using var folder = folders.FirstOrDefault();
+            var path = folder?.TryGetLocalPath();
+            if (path is not null && IsSameFolder(path, otherPath))
+            {
+                FolderStatus.Text = "Choose a different folder for the output and replay cache.";
+                FolderStatus.IsVisible = true;
+                return null;
+            }
+            return path;
+        }
+        catch (Exception error)
+        {
+            FolderStatus.Text = $"Could not open the folder picker. {error.Message}";
+            FolderStatus.IsVisible = true;
+            return null;
+        }
+        finally
+        {
+            _pickingFolder = false;
+        }
+    }
+
+    private static bool IsSameFolder(string first, string second) =>
+        string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(first)),
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(second)),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    private void SetOutputFolder(string path)
+    {
+        _outputFolder = path;
+        SetFolderLabel(OutputFolderLabel, path);
+    }
+
+    private static void SetFolderLabel(TextBlock label, string path)
+    {
+        label.Text = path;
+        ToolTip.SetTip(label, path);
+    }
+
+    private async void ToggleRecording(object? sender, RoutedEventArgs args)
+    {
+        if (_session is not null)
+        {
+            StopRecording();
+            return;
+        }
+
+        if (_closing || _recordingRequested || _stoppingReplay || _backend is null ||
+            SourcePicker.SelectedItem is not CaptureSource source)
+        {
+            return;
+        }
+
+        var options = GetRecordingOptions(source);
+        var resumeReplay = _replay is not null;
+        _recordingRequested = true;
+        UpdateControls();
+        try
+        {
+            var recordingOptions = options with { Source = _backend.ResolveSource(source) };
+            if (resumeReplay)
+            {
+                RecordingStatus.Text = "Waiting for replay to stop…";
+                StopReplay();
+                await _replayRun;
+            }
+
+            if (_closing)
+            {
+                return;
+            }
+
+            RecordingStatus.Text = "Starting capture…";
+            var session = _backend.Start(recordingOptions, _outputFolder);
+            _session = session;
+            UpdateControls();
+
+            try
+            {
+                await session.Started;
+                if (!_stoppingRecording)
+                {
+                    var codec = _backend.VideoCodecs.First(choice => choice.Codec == recordingOptions.Codec);
+                    RecordingStatus.Text = $"Recording in {codec.Name}";
+                    UpdateCaptureIndicator();
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Completion carries the outcome if capture ended during startup.
+            }
+
+            var path = await session.Completion;
+            RecordingStatus.Text = $"Saved {path}";
+#if WINDOWS_CAPTURE
+            WindowsSavedNotification.Show("Recording saved", path);
+#endif
+        }
+        catch (Exception error)
+        {
+            RecordingStatus.Text = _session is null
+                ? $"Could not start recording. {error.Message}"
+                : $"Recording failed. {error.Message}";
+        }
+        finally
+        {
+            _session = null;
+            _recordingRequested = false;
+            _stoppingRecording = false;
+            UpdateControls();
+            if (_closing)
+            {
+                Close();
+            }
+            else if (resumeReplay && _replay is null)
+            {
+                _replayRun = RunReplayAsync(options);
+            }
+        }
+    }
+
+    private void StopRecording()
+    {
+        if (_session is not { } session || _stoppingRecording)
+        {
+            return;
+        }
+
+        _stoppingRecording = true;
+        RecordingStatus.Text = "Saving recording…";
+        UpdateControls();
+        session.Stop();
+    }
+
+    private async void ChooseReplayFolder(object? sender, RoutedEventArgs args)
+    {
+        if (await PickFolderAsync("Choose replay cache folder", _replayFolder, _outputFolder) is { } path)
+        {
+            SetReplayFolder(path);
+            ScheduleCapturePreferencesSave();
+        }
+    }
+
+    private void SetReplayFolder(string path)
+    {
+        _replayFolder = path;
+        SetFolderLabel(ReplayFolderLabel, path);
+    }
+
+    private void ToggleReplay(object? sender, RoutedEventArgs args)
+    {
+        if (_closing || _recordingRequested)
+        {
+            return;
+        }
+
+        if (_restoreReplayTimer.IsEnabled)
+        {
+            _restoreReplayTimer.Stop();
+            RememberReplayEnabled(false);
+            ReplayStatus.Text = "Replay off";
+            UpdateControls();
+            return;
+        }
+
+        if (_replay is not null)
+        {
+            RememberReplayEnabled(false);
+            StopReplay();
+            return;
+        }
+
+        if (_backend is not null && SourcePicker.SelectedItem is CaptureSource source)
+        {
+            _replayRun = RunReplayAsync(GetRecordingOptions(source));
+            if (_replay is not null)
+            {
+                RememberReplayEnabled(true);
+            }
+        }
+    }
+
+    private async Task RunReplayAsync(RecordingOptions recordingOptions, bool restoring = false)
+    {
+        try
+        {
+            var options = new ReplayOptions(TimeSpan.FromSeconds((double)(ReplaySeconds.Value ?? 30)),
+                ReplayStorage.SelectedIndex == 1 ? _replayFolder : null,
+                SeparateReplayToggle.IsChecked == true);
+            var replay = _backend!.StartReplay(recordingOptions, options);
+            _replay = replay;
+            ReplayStatus.Text = "Enabling replay…";
+            UpdateControls();
+            _replayTimer.Start();
+            await replay.Completion;
+            ReplayStatus.Text = _recordingRequested && !_closing ? "Replay paused during recording" : "Replay off";
+        }
+        catch (Exception error)
+        {
+            if (restoring && _replayEnabledPreference && !_closing && !_recordingRequested &&
+                _replay?.Started.IsCompletedSuccessfully != true)
+            {
+                ReplayStatus.Text = $"Waiting to start replay. {error.Message}";
+                _restoreReplayTimer.Start();
+            }
+            else
+            {
+                ReplayStatus.Text = $"Replay stopped. {error.Message}";
+            }
+        }
+        finally
+        {
+            _replayTimer.Stop();
+            _replay = null;
+            _stoppingReplay = false;
+            ReplayAvailable.Text = "";
+            UpdateControls();
+            if (_closing && !_recordingRequested)
+            {
+                Close();
+            }
+        }
+    }
+
+    private async void SaveReplay(object? sender, RoutedEventArgs args)
+    {
+        if (_closing || _recordingRequested || _replay is not { } replay || _savingReplay || _stoppingReplay)
+        {
+            return;
+        }
+
+        _savingReplay = true;
+        ReplayStatus.Text = "Saving replay…";
+        UpdateControls();
+        try
+        {
+            var output = _outputFolder;
+            var result = await replay.SaveAsync(output);
+            var savedFolder = Path.GetDirectoryName(result.Paths[0]) ?? output;
+            var details = result.Paths.Count == 1 ? result.Paths[0] : $"{result.Paths.Count} clips in {savedFolder}";
+            var failures = result.FailedCount > 0 ? $" · {result.FailedCount} failed. {result.Error}" : "";
+#if WINDOWS_CAPTURE
+            WindowsSavedNotification.Show("Replay saved", details + failures, savedFolder);
+#endif
+            if (ReferenceEquals(_replay, replay) && !_stoppingReplay)
+            {
+                ReplayStatus.Text = $"Saved {details}{failures}";
+            }
+        }
+        catch (Exception error)
+        {
+            if (ReferenceEquals(_replay, replay) && !_stoppingReplay)
+            {
+                ReplayStatus.Text = $"Could not save replay. {error.Message}";
+            }
+        }
+        finally
+        {
+            _savingReplay = false;
+            UpdateControls();
+            UpdateReplayAvailability();
+        }
+    }
+
+    private void StopReplay()
+    {
+        if (_replay is not { } replay || _stoppingReplay)
+        {
+            return;
+        }
+
+        _stoppingReplay = true;
+        _replayTimer.Stop();
+        ReplayAvailable.Text = "";
+        ReplayStatus.Text = _recordingRequested ? "Pausing replay…" : "Stopping replay…";
+        UpdateControls();
+        replay.Stop();
+    }
+
+    private void UpdateReplayAvailability()
+    {
+        if (_replay is not { } replay)
+        {
+            return;
+        }
+
+        var available = replay.Available;
+        ReplayAvailable.Text = $"{available.TotalSeconds:0.0} s available";
+        UpdateSaveReplayButton(available);
+        if (ReplayStatus.Text == "Enabling replay…" && available > TimeSpan.Zero)
+        {
+            ReplayStatus.Text = "Replay enabled";
+        }
+    }
+
+    private int SelectedFrameRate => FrameRate.SelectedIndex == 1 ? 30 : 60;
+    private int SelectedBitrate => Math.Clamp((int)(VideoBitrate.Value ?? 12), 1, 200);
+    private VideoCodec SelectedCodec => (VideoCodecPicker.SelectedItem as VideoCodecChoice)?.Codec ?? VideoCodec.H264;
+
+    private RecordingOptions GetRecordingOptions(CaptureSource source) =>
+        new(source, SelectedFrameRate, DesktopAudio.IsChecked == true, Microphone.IsChecked == true,
+            SelectedCodec, CaptureResolutionPicker.SelectedIndex == 1, SelectedBitrate);
+
+
+    private void UpdateControls()
+    {
+        var idle = !_closing && !_recordingRequested;
+        var canConfigure = idle && _backend is not null && _replay is null;
+        var hasSource = _backend is not null && SourcePicker.SelectedItem is not null;
+        FolderButton.IsEnabled = idle && _backend is not null && !_savingReplay;
+        SourcePicker.IsEnabled = RefreshSourcesButton.IsEnabled =
+            DesktopAudio.IsEnabled = Microphone.IsEnabled = FrameRate.IsEnabled =
+            CaptureResolutionPicker.IsEnabled = VideoBitrate.IsEnabled = canConfigure;
+        VideoCodecPicker.IsEnabled = canConfigure;
+        ReplaySeconds.IsEnabled = ReplayStorage.IsEnabled = ReplayFolderButton.IsEnabled = canConfigure;
+        SeparateReplayToggle.IsEnabled = canConfigure && SourcePicker.SelectedItem is CaptureSource { Kind: CaptureSourceKind.ActiveWindow };
+        RecordingButton.IsEnabled = !_closing && (_session is not null
+            ? !_stoppingRecording
+            : idle && !_stoppingReplay && hasSource);
+        RecordingButton.Content = _session is null ? "Start recording" : "Stop recording";
+        var replayEnabled = _replay is not null || _restoreReplayTimer.IsEnabled;
+        ReplayButton.IsEnabled = idle && !_stoppingReplay && (replayEnabled || hasSource);
+        ReplayButton.Content = replayEnabled ? "Disable replay" : "Enable replay";
+        UpdateSaveReplayButton(_stoppingReplay ? TimeSpan.Zero : _replay?.Available ?? TimeSpan.Zero);
+        UpdateCaptureIndicator();
+    }
+
+    private void UpdateSaveReplayButton(TimeSpan available)
+    {
+        SaveReplayButton.IsEnabled = available > TimeSpan.Zero && !_closing && !_recordingRequested &&
+            !_savingReplay && !_stoppingReplay;
+        UpdateTray();
+    }
+
+    private void OnClosing(object? sender, WindowClosingEventArgs args)
+    {
+        if (_trayIcon is not null && !_closing && args.CloseReason == WindowCloseReason.WindowClosing)
+        {
+            args.Cancel = true;
+            Hide();
+            return;
+        }
+
+        if (!_recordingRequested && _replay is null)
+        {
+            return;
+        }
+
+        args.Cancel = true;
+        _closing = true;
+        StopRecording();
+        StopReplay();
+    }
 }

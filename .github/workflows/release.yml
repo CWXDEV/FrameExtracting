@@ -1,0 +1,166 @@
+name: Desktop release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths: [.github/workflows/release.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+
+jobs:
+  build:
+    name: Package ${{ matrix.rid }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            rid: win-x64
+            windows-capture: 'true'
+            archive: FrameExtracting-win-x64.zip
+          - runner: ubuntu-24.04
+            rid: linux-x64
+            windows-capture: 'false'
+            archive: FrameExtracting-linux-x64.tar.gz
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Publish and package
+        shell: pwsh
+        env:
+          TARGET_RID: ${{ matrix.rid }}
+          USE_WINDOWS_CAPTURE: ${{ matrix.windows-capture }}
+          ARCHIVE_NAME: ${{ matrix.archive }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = "0.0.0-ci.$env:GITHUB_RUN_NUMBER"
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -cnotmatch '^v(?<version>(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$') {
+              throw "Use a release tag such as v0.1.0 or v0.1.0-rc.1."
+            }
+            $version = $Matches.version
+          }
+
+          $app = Join-Path $env:RUNNER_TEMP FrameExtracting
+          $archive = Join-Path $env:RUNNER_TEMP $env:ARCHIVE_NAME
+          dotnet publish src/FrameExtracting.App -c Release -r $env:TARGET_RID --self-contained true -o $app `
+            -p:UseWindowsCapture=$env:USE_WINDOWS_CAPTURE -p:ContinuousIntegrationBuild=true -p:Version=$version
+          Copy-Item -LiteralPath README.md -Destination $app
+
+          if ($IsWindows) {
+            [System.IO.Compression.ZipFile]::CreateFromDirectory($app, $archive, 'Optimal', $true)
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
+            try {
+              foreach ($file in 'FrameExtracting.App.exe', 'coreclr.dll', 'ScreenRecorderLib.dll', 'licenses/ScreenRecorderLib.txt') {
+                $entry = $zip.GetEntry("FrameExtracting/$file")
+                if (-not $entry -or $entry.Length -eq 0) { throw "Windows archive is missing $file." }
+              }
+            } finally {
+              $zip.Dispose()
+            }
+          } else {
+            tar -czf $archive -C $env:RUNNER_TEMP FrameExtracting
+          }
+      - name: Smoke test the Linux archive
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          ARCHIVE_NAME: ${{ matrix.archive }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-6 libice6 libsm6 libfontconfig1 xvfb xauth
+          extract_dir=$(mktemp -d)
+          tar -xzf "$RUNNER_TEMP/$ARCHIVE_NAME" -C "$extract_dir"
+          test ! -e "$extract_dir/FrameExtracting/ScreenRecorderLib.dll"
+          status=0
+          xvfb-run -a timeout --kill-after=2s 8s "$extract_dir/FrameExtracting/FrameExtracting.App" || status=$?
+          if [[ "$status" != 124 ]]; then
+            echo "The Linux app exited during the startup check (status $status)." >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.rid }}
+          path: ${{ runner.temp }}/${{ matrix.archive }}
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    name: Publish GitHub release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/release-assets
+          merge-multiple: true
+      - name: Draft, verify, and publish
+        shell: bash
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          ASSET_DIR: ${{ runner.temp }}/release-assets
+        run: |
+          tag=$GITHUB_REF_NAME
+          windows=FrameExtracting-win-x64.zip
+          linux=FrameExtracting-linux-x64.tar.gz
+          checksums=SHA256SUMS.txt
+          prerelease=()
+          if [[ "$tag" == *-* ]]; then prerelease=(--prerelease); fi
+
+          if release=$(gh release view "$tag" --json isDraft,assets,url 2>/dev/null); then
+            if [[ $(jq -r .isDraft <<< "$release") == false ]]; then
+              for name in "$windows" "$linux" "$checksums"; do
+                jq -e --arg name "$name" '.assets | any(.name == $name and .state == "uploaded" and .size > 0)' <<< "$release" >/dev/null
+              done
+              jq -r .url <<< "$release"
+              exit 0
+            fi
+          else
+            previous=$(git describe --tags --match 'v[0-9]*' --exclude "$tag" --abbrev=0 "$tag" 2>/dev/null || true)
+            notes="$RUNNER_TEMP/release-notes.md"
+            {
+              if [[ $(git cat-file -t "refs/tags/$tag") == tag ]]; then
+                git for-each-ref --format='%(contents:subject)%0a%0a%(contents:body)' "refs/tags/$tag"
+              fi
+              printf '\n## Downloads\n\n- Windows x64 supports recording and instant replay.\n- Linux x64 is a desktop preview. Screen capture and instant replay are still in development.\n'
+              printf '\n## Commits\n\n'
+              git log --no-merges --format='- %s (%h)' "${previous:+$previous..}$tag"
+            } > "$notes"
+            notes_start=()
+            if [[ -n "$previous" ]]; then notes_start=(--notes-start-tag "$previous"); fi
+            gh release create "$tag" --verify-tag --draft "${prerelease[@]}" --title "FrameExtracting $tag" \
+              --notes-file "$notes" --generate-notes "${notes_start[@]}"
+          fi
+
+          cd "$ASSET_DIR"
+          test -s "$windows"
+          test -s "$linux"
+          sha256sum "$windows" "$linux" > "$checksums"
+          gh release upload "$tag" "$windows" "$linux" "$checksums" --clobber
+          assets=$(gh release view "$tag" --json assets)
+          while read -r digest name; do
+            jq -e --arg name "$name" --arg digest "sha256:$digest" \
+              '.assets | any(.name == $name and .state == "uploaded" and .digest == $digest)' <<< "$assets" >/dev/null
+          done < <(sha256sum "$windows" "$linux" "$checksums")
+          gh release edit "$tag" --verify-tag --draft=false

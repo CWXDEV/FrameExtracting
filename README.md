@@ -1,6 +1,12 @@
 # FrameExtracting
 
-FrameExtracting is a native desktop screen recorder in development using C#, .NET 11, and Avalonia XAML. The initial scaffold opens a desktop window. Capture work starts on Windows 11, with Linux and macOS planned behind platform-specific adapters.
+FrameExtracting is a native desktop screen recorder in development using C#, .NET 11, and Avalonia XAML. The Windows 11 x64 prototype records a selected display or window and saves instant replays as MP4 at up to 60 fps. It captures desktop audio by default and supports an optional microphone. The Linux x64 desktop preview opens the app without capture or instant replay. macOS support is planned.
+
+## Downloads and releases
+
+Download and extract the portable archive from [GitHub Releases](https://github.com/CWXDEV/FrameExtracting/releases). The Windows ZIP runs on Windows 11 x64 and requires the x64 Visual C++ Redistributable. The Linux tarball runs on x64 Linux with X11 or XWayland. On Ubuntu, the desktop preview uses `libx11-6`, `libice6`, `libsm6`, and `libfontconfig1`. Launch `FrameExtracting.App.exe` on Windows or `./FrameExtracting.App` on Linux from the extracted folder.
+
+Push an annotated version tag such as `v0.1.0` to publish a release. The Desktop release workflow combines the tag message with commit history and GitHub-generated notes. It verifies both archives and their SHA-256 checksums before publishing. Tags such as `v0.1.0-rc.1` publish as prereleases. Run the workflow manually from [GitHub Actions](https://github.com/CWXDEV/FrameExtracting/actions/workflows/release.yml) to build test archives without publishing.
 
 ## Build and run
 
@@ -11,13 +17,65 @@ dotnet build -c Release
 dotnet run --project src/FrameExtracting.App -c Release
 ```
 
+On Windows 11 x64, select a capture source and an output folder, then use **Start recording** and **Stop recording**. The Windows backend requires the x64 Visual C++ Redistributable. It uses the bundled [ScreenRecorderLib](vendor/ScreenRecorderLib) for Windows Graphics Capture, Direct3D 11, Media Foundation, and WASAPI. H.264 and HEVC prefer hardware encoding and can fall back to software. AV1 requires hardware encoding. Gameplay benchmarks are pending.
+
+## Capture settings
+
+- **Source resolution** uses the display or window's pixel dimensions at the start of capture. AV1 can round the width down by up to seven pixels to keep the encoder's padding out of the video. **1080p** records at 1920×1080.
+- Window capture uses the client area, excluding the Windows title bar and frame.
+- **Follow active window** is the default capture source. It switches to the full primary display when no recordable window has focus and follows the next recordable window. Using FrameExtracting's controls keeps the current capture target. Pick a named window to keep capturing that window. In follow mode, **Source resolution** sets the frame size from the initial target. Later targets fill the frame with a centered crop when their aspect ratio differs.
+- Choose **H.264**, **HEVC (H.265)**, or **AV1** under **Video codec** before starting a manual recording or enabling replay. Both use this setting. AV1 appears on Windows 11 25H2 or later when the driver exposes a Media Foundation hardware AV1 encoder.
+- **Video bitrate** sets the encoder target from 1 to 200 Mb/s for recordings and replays. The default is 12 Mb/s.
+- Capture settings and folder choices are restored on launch. If the saved source is unavailable, the app selects the first available source.
+- **Show on-screen indicator** displays capture status in the top-right of the primary display. Windows excludes the indicator from captured footage.
+- FrameExtracting requests capture without the Windows border. If the border still appears, open **Windows border settings** and allow desktop apps to turn off the screenshot border. Windows applies the current permission and policy.
+
+## Windows system tray
+
+FrameExtracting appears in the notification area when the app starts. Click the icon to reopen the window, or right-click for recording, replay, and **Quit**. Closing the window sends the app to the tray and keeps any active capture running. Use **Quit** to stop capture and exit.
+
+If Windows places the icon in the hidden icons menu, drag it into the visible notification area.
+
+Enable **Start with Windows** to launch FrameExtracting in the tray after signing in. If instant replay was enabled, it starts a fresh buffer and uses **Follow active window** if the saved source is unavailable.
+
+Enable **Start with administrator mode** to request administrator access when FrameExtracting launches, including at sign-in. Approve the Windows prompt if you need shortcuts to work in a game that also runs as administrator. If you decline, FrameExtracting opens in standard mode.
+
+## Keyboard shortcuts
+
+| Default | Action |
+| --- | --- |
+| Ctrl+Shift+F9 | Start or stop recording |
+| Ctrl+Shift+F10 | Save the current replay when footage is available |
+
+The shortcuts work while FrameExtracting is hidden in the Windows tray. In **Keyboard shortcuts**, click a shortcut, then press and release a single key or hold several keys together and release them. Select **Clear** to disable it. Changes are saved for the next launch.
+
+Shortcuts fire on release. Windows and the foreground app can also respond to those keys. Firmware-only keys and secure Windows shortcuts may be unavailable.
+
+## Instant replay
+
+1. Select a capture source, video codec, frame rate, and audio options.
+2. Set the replay duration, up to 1,200 seconds (20 minutes). Choose **RAM** or **Disk**. In Capture settings, **Replay cache folder (Disk mode)** stores temporary replay data and **Output folder** stores finished videos.
+3. Select **Enable replay**. The window shows how much footage is available. **Save replay** exports the latest complete fragments without stopping the buffer or re-encoding. Replay automatically re-enables on the next launch if it was enabled when the app closed.
+
+For **Follow active window**, turn on **Separate replay by window** to keep each window visit at its own source resolution. The replay duration applies across all windows together. One save exports each visit in that range as its own MP4. Brief focus changes are ignored, and footage from compatible encoder restarts stays in the same clip. Saving keeps the rolling history available until it ages out. Encoder restarts can leave a short gap.
+
+With **Separate replay by window**, each save creates one folder under **Output folder**, such as `replays - 2026-12-04 18-10-59.315`. The files are named by program and playback order, such as `explorer 1.mp4`, `aion 2.mp4`, and `explorer 3.mp4`.
+
+Manual recordings and standard replay saves go in a subfolder named after the captured program's executable. **Follow active window** uses the program captured when the session starts. Display captures and sources without an identifiable program use `unknown`.
+
+Windows shows a notification with the saved file path and an **Open folder** button after saving a recording or replay.
+
+Manual recordings and standard replay saves use `program - yyyy-MM-dd - HH-mm-ss.fff - 00h00m00s.mp4`. The local timestamp marks recording start or when **Save replay** was pressed. Length is the saved video's duration rounded to the nearest second.
+
+Replay defaults to 30 seconds. The clip can start slightly earlier at a keyframe, and the newest unfinished fragment is excluded. HEVC and AV1 export write standard MP4 sample tables for Windows playback. With **Separate replay by window** off, a successful save clears the saved portion of the buffer. A failed save preserves the available history. Starting a manual recording clears and pauses any armed replay. After the recording finishes, replay re-arms with an empty buffer if it was armed before.
+
 ## First release scope
 
-- Start and stop recording from a button, tray menu, or global shortcut. Save H.264/AAC MP4 from a display or window, with desktop audio and an optional microphone.
-- Save the last N seconds with a separate action, including while recording. Default to 30 seconds and show the amount available as the buffer fills.
-- Choose RAM or disk for the encoded replay buffer. Set a storage cap, choose the cache folder in disk mode, and choose the finished clips folder independently.
-- Use hardware encoding and share the encoded stream between recording and replay. Bound frame queues and drop capture frames under load to preserve gameplay responsiveness. Leave display refresh rate and game FPS settings alone.
-- Measure game FPS and frame times against baseline runs before release. Test recording, both replay storage modes, and replay export during recording. Aim for no measurable gameplay slowdown on the supported test rigs.
+- Start and stop recording from a button, tray menu, or global shortcut. Save H.264, HEVC, or hardware AV1 MP4 from a display, selected window, or active window, with desktop audio and an optional microphone.
+- Save the last N seconds while replay is armed. Default to 30 seconds and show the amount available as the buffer fills.
+- Choose RAM or disk for the encoded replay buffer. Choose the cache folder in disk mode and the finished clips folder independently.
+- Use hardware encoding and run a single capture session at a time. Bound frame queues and drop capture frames under load to preserve gameplay responsiveness. Leave display refresh rate and game FPS settings alone.
+- Measure game FPS and frame times against baseline runs before release. Test recording, both replay storage modes, and the handoff between them. Aim for no measurable gameplay slowdown on the supported test rigs.
 
 ## Implementation order
 

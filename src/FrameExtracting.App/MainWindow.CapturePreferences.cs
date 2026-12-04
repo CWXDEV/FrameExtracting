@@ -1,0 +1,128 @@
+using System;
+using System.IO;
+using System.Linq;
+using Avalonia.Threading;
+using FrameExtracting.App.Recording;
+
+namespace FrameExtracting.App;
+
+public partial class MainWindow
+{
+    private readonly string _capturePreferencesPath;
+    private readonly DispatcherTimer _capturePreferencesTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private CaptureSourcePreference? _preferredSource;
+    private bool _refreshingSources;
+    private bool _replayEnabledPreference;
+
+    private void RestoreCapturePreferences()
+    {
+        var preferences = CapturePreferences.Load(_capturePreferencesPath);
+        _preferredSource = preferences.Source;
+        _replayEnabledPreference = preferences.ReplayEnabled;
+        if (GetSavedFolder(preferences.OutputFolder) is { } outputFolder)
+        {
+            SetOutputFolder(outputFolder);
+        }
+
+        if (GetSavedFolder(preferences.ReplayFolder) is { } replayFolder && !IsSameFolder(replayFolder, _outputFolder))
+        {
+            SetReplayFolder(replayFolder);
+        }
+        else if (IsSameFolder(_replayFolder, _outputFolder))
+        {
+            SetReplayFolder(Path.Combine(Path.GetDirectoryName(_replayFolder)!, "ReplayBuffer"));
+        }
+
+        VideoCodecPicker.SelectedItem = _backend!.VideoCodecs.FirstOrDefault(choice => choice.Codec == preferences.Codec)
+            ?? _backend.VideoCodecs[0];
+        FrameRate.SelectedIndex = preferences.FramesPerSecond == 30 ? 1 : 0;
+        VideoBitrate.Value = Math.Clamp(preferences.BitrateMbps, 1, 200);
+        CaptureResolutionPicker.SelectedIndex = preferences.UseSourceResolution ? 1 : 0;
+        DesktopAudio.IsChecked = preferences.DesktopAudio;
+        Microphone.IsChecked = preferences.Microphone;
+        CaptureIndicatorToggle.IsChecked = preferences.ShowIndicator;
+        ReplaySeconds.Value = Math.Clamp(preferences.ReplaySeconds, 5, 1200);
+        ReplayStorage.SelectedIndex = preferences.UseDiskReplay ? 1 : 0;
+        SeparateReplayToggle.IsChecked = preferences.SeparateReplayByWindow;
+        StartAsAdministratorToggle.IsChecked = preferences.StartAsAdministrator;
+    }
+
+    private static string? GetSavedFolder(string? path)
+    {
+        if (path is null || !Path.IsPathFullyQualified(path))
+        {
+            return null;
+        }
+
+        try { return Path.GetFullPath(path); }
+        catch (Exception error) when (error is ArgumentException or IOException) { return null; }
+    }
+
+    private void TrackCapturePreferences()
+    {
+        _capturePreferencesTimer.Tick += (_, _) => SaveCapturePreferences();
+        SourcePicker.SelectionChanged += (_, _) =>
+        {
+            if (!_refreshingSources && SourcePicker.SelectedItem is CaptureSource source)
+            {
+                _preferredSource = CaptureSourcePreference.FromSource(source);
+                ScheduleCapturePreferencesSave();
+            }
+        };
+        VideoCodecPicker.SelectionChanged += (_, _) => ScheduleCapturePreferencesSave();
+        FrameRate.SelectionChanged += (_, _) => ScheduleCapturePreferencesSave();
+        CaptureResolutionPicker.SelectionChanged += (_, _) => ScheduleCapturePreferencesSave();
+        ReplayStorage.SelectionChanged += (_, _) => ScheduleCapturePreferencesSave();
+        VideoBitrate.ValueChanged += (_, _) => ScheduleCapturePreferencesSave();
+        ReplaySeconds.ValueChanged += (_, _) => ScheduleCapturePreferencesSave();
+        DesktopAudio.IsCheckedChanged += (_, _) => ScheduleCapturePreferencesSave();
+        Microphone.IsCheckedChanged += (_, _) => ScheduleCapturePreferencesSave();
+        CaptureIndicatorToggle.IsCheckedChanged += (_, _) => ScheduleCapturePreferencesSave();
+        SeparateReplayToggle.IsCheckedChanged += (_, _) => ScheduleCapturePreferencesSave();
+        StartAsAdministratorToggle.IsCheckedChanged += (_, _) => SaveCapturePreferences();
+        Closed += (_, _) => FlushCapturePreferences();
+    }
+
+    internal void FlushCapturePreferences()
+    {
+        if (_capturePreferencesTimer.IsEnabled)
+        {
+            SaveCapturePreferences();
+        }
+    }
+
+    private void ScheduleCapturePreferencesSave()
+    {
+        _capturePreferencesTimer.Stop();
+        _capturePreferencesTimer.Start();
+    }
+
+    private void SaveCapturePreferences()
+    {
+        _capturePreferencesTimer.Stop();
+        var preferences = new CapturePreferences
+        {
+            Source = _preferredSource,
+            Codec = SelectedCodec,
+            FramesPerSecond = SelectedFrameRate,
+            BitrateMbps = SelectedBitrate,
+            UseSourceResolution = CaptureResolutionPicker.SelectedIndex == 1,
+            DesktopAudio = DesktopAudio.IsChecked == true,
+            Microphone = Microphone.IsChecked == true,
+            ShowIndicator = CaptureIndicatorToggle.IsChecked == true,
+            ReplaySeconds = (int)(ReplaySeconds.Value ?? 30),
+            UseDiskReplay = ReplayStorage.SelectedIndex == 1,
+            SeparateReplayByWindow = SeparateReplayToggle.IsChecked == true,
+            ReplayEnabled = _replayEnabledPreference,
+            StartAsAdministrator = StartAsAdministratorToggle.IsChecked == true,
+            OutputFolder = _outputFolder,
+            ReplayFolder = _replayFolder
+        };
+
+        if (!preferences.TrySave(_capturePreferencesPath))
+        {
+            CaptureOptionsStatus.Text = "Could not save capture settings.";
+            CaptureOptionsStatus.IsVisible = true;
+        }
+    }
+}
