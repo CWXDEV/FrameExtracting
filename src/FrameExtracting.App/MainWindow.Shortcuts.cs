@@ -160,7 +160,7 @@ public partial class MainWindow
         }
     }
 
-    private void RunShortcut(ShortcutAction action)
+    private async void RunShortcut(ShortcutAction action)
     {
         if (_closing || _pickingFolder || _recordingShortcut is not null)
         {
@@ -173,7 +173,7 @@ public partial class MainWindow
                 ToggleRecording(null, new RoutedEventArgs());
                 break;
             case ShortcutAction.SaveReplay when _replay is { } replay && replay.Available > TimeSpan.Zero:
-                SaveReplay(null, new RoutedEventArgs());
+                await SaveReplayAsync(fromShortcut: true);
                 break;
         }
     }

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -23,6 +24,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _replayTimer;
     private bool _stoppingReplay;
     private bool _savingReplay;
+    private long? _lastReplayShortcutSave;
     private bool _closing;
     private bool _pickingFolder;
     private bool _compactLayout;
@@ -404,6 +406,7 @@ public partial class MainWindow : Window
                 SeparateReplayToggle.IsChecked == true);
             var replay = _backend!.StartReplay(recordingOptions, options);
             _replay = replay;
+            _lastReplayShortcutSave = null;
             ReplayStatus.Text = "Enabling replay…";
             UpdateControls();
             _replayTimer.Start();
@@ -437,9 +440,18 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void SaveReplay(object? sender, RoutedEventArgs args)
+    private async void SaveReplay(object? sender, RoutedEventArgs args) => await SaveReplayAsync();
+
+    private async Task SaveReplayAsync(bool fromShortcut = false)
     {
         if (_closing || _recordingRequested || _replay is not { } replay || _savingReplay || _stoppingReplay)
+        {
+            return;
+        }
+
+        var requestedAt = Stopwatch.GetTimestamp();
+        if (fromShortcut && _lastReplayShortcutSave is { } lastSave &&
+            Stopwatch.GetElapsedTime(lastSave, requestedAt) < TimeSpan.FromSeconds(5))
         {
             return;
         }
@@ -451,6 +463,11 @@ public partial class MainWindow : Window
         {
             var output = _outputFolder;
             var result = await replay.SaveAsync(output);
+            if (fromShortcut && ReferenceEquals(_replay, replay))
+            {
+                _lastReplayShortcutSave = requestedAt;
+            }
+
             var savedFolder = Path.GetDirectoryName(result.Paths[0]) ?? output;
             var details = result.Paths.Count == 1 ? result.Paths[0] : $"{result.Paths.Count} clips in {savedFolder}";
             var failures = result.FailedCount > 0 ? $" · {result.FailedCount} failed. {result.Error}" : "";
