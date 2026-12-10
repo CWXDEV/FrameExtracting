@@ -57,9 +57,9 @@ Enable **Start with administrator mode** to request administrator access when Fr
 | Ctrl+Shift+F9 | Start or stop recording |
 | Ctrl+Shift+F10 | Save the current replay when footage is available |
 
-The shortcuts work while FrameExtracting is hidden in the Windows tray. In **Keyboard shortcuts**, click a shortcut, then press and release a single key or hold several keys together and release them. Select **Clear** to disable it. Changes are saved for the next launch.
+The shortcuts work while FrameExtracting is hidden in the Windows tray. In **Keyboard shortcuts**, click a shortcut, then press and release a single key or hold several keys together and release them. Select **Clear** to disable it. Changes take effect immediately and are saved for the next launch.
 
-Shortcuts fire on release. Windows and the foreground app can also respond to those keys. Firmware-only keys and secure Windows shortcuts may be unavailable.
+Shortcuts fire when you release a key in the combination, even if you were already holding another key, such as a movement key. Hold only the Ctrl, Alt, Shift, and Windows modifiers in the shortcut. Windows and the foreground app can also respond to those keys. Firmware-only keys and secure Windows shortcuts may be unavailable.
 
 ## Instant replay
 

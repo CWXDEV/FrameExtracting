@@ -16,12 +16,13 @@ public partial class MainWindow
 
     private void InitializeShortcuts()
     {
-        if (_shortcuts is not null || !OperatingSystem.IsWindows() || _backend is null || TryGetPlatformHandle() is null)
+        if (_shortcuts is not null || !OperatingSystem.IsWindows() || _backend is null ||
+            TryGetPlatformHandle() is not { Handle: var handle })
         {
             return;
         }
 
-        _shortcuts = new WindowsShortcuts(this, RunShortcut);
+        _shortcuts = new WindowsShortcuts(this, handle, RunShortcut);
         Closed += (_, _) => _shortcuts.Dispose();
         Deactivated += (_, _) =>
         {

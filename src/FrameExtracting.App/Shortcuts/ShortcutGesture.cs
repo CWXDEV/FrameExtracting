@@ -18,7 +18,12 @@ internal sealed class ShortcutGesture
     public ShortcutGesture(IEnumerable<ushort> keys) =>
         _keys = keys.Distinct().OrderBy(ModifierOrder).ThenBy(key => key).ToArray();
 
-    public bool Matches(HashSet<ushort> pressed) => pressed.SetEquals(_keys);
+    public int KeyCount => _keys.Length;
+    public bool Contains(ushort key) => Array.IndexOf(_keys, key) >= 0;
+
+    public bool Matches(HashSet<ushort> pressed) =>
+        pressed.IsSupersetOf(_keys) &&
+        !pressed.Any(key => key is (Ctrl or Alt or Shift or Win) && !Contains(key));
 
     public bool HasSameKeys(ShortcutGesture other) => _keys.SequenceEqual(other._keys);
 

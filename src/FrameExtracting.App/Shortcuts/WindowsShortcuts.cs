@@ -12,13 +12,16 @@ internal enum ShortcutAction { Record, SaveReplay }
 internal sealed class WindowsShortcuts : IDisposable
 {
     private const uint AppCommandMessage = 0x0319;
+    private const uint PowerBroadcastMessage = 0x0218;
+    private const int ResumeAutomatic = 0x12;
     private const ushort Pause = 0x13;
     private const ushort PrintScreen = 0x2c;
     private readonly Window _window;
     private readonly Action<ShortcutAction> _activate;
-    private readonly WindowsKeyboardListener _keyboard;
+    private readonly bool _rawKeyboard;
+    private readonly WindowsKeyboardListener? _keyboardHook;
     private readonly ShortcutGesture?[] _bindings = new ShortcutGesture?[2];
-    private readonly Dictionary<uint, ushort> _held = [];
+    private readonly Dictionary<(nint Device, uint Scan), ushort> _held = [];
     private readonly HashSet<ushort> _keys = [];
     private ShortcutAction? _pending;
     private Action<ShortcutGesture>? _capture;
@@ -26,20 +29,27 @@ internal sealed class WindowsShortcuts : IDisposable
     private bool _captureReady;
     private bool _disposed;
 
-    public WindowsShortcuts(Window window, Action<ShortcutAction> activate)
+    public WindowsShortcuts(Window window, nint handle, Action<ShortcutAction> activate)
     {
         _window = window;
         _activate = activate;
-        _keyboard = new WindowsKeyboardListener((key, scan, extended, down) =>
-            Dispatcher.UIThread.Post(() => ReadKeyboard(key, scan, extended, down), DispatcherPriority.Input));
+        _rawKeyboard = WindowsRawKeyboard.TryRegister(handle);
+        if (!_rawKeyboard)
+        {
+            _keyboardHook = new WindowsKeyboardListener((key, scan, extended, down) =>
+                Dispatcher.UIThread.Post(() => ReadKeyboard(0, key,
+                    scan | (extended ? WindowsRawKeyboard.ExtendedScan : 0), down), DispatcherPriority.Input));
+        }
         if (IsAvailable)
         {
             Win32Properties.AddWndProcHookCallback(window, OnMessage);
         }
     }
 
-    public bool IsAvailable => _keyboard.IsAvailable;
+    public bool IsAvailable => _rawKeyboard || _keyboardHook?.IsAvailable == true;
     public bool CaptureIsComplete => _captureReady;
+    private bool HasBindings => _bindings[0] is not null || _bindings[1] is not null;
+    private bool WantsKeyboardInput => !_disposed && (_capture is null ? HasBindings : _window.IsActive);
 
     public bool TrySet(ShortcutAction action, ShortcutGesture? gesture)
     {
@@ -51,8 +61,8 @@ internal sealed class WindowsShortcuts : IDisposable
 
         _bindings[slot] = gesture;
         _pending = null;
-        _keyboard.Enabled = _capture is not null || _bindings[0] is not null || _bindings[1] is not null;
-        if (_bindings[0] is null && _bindings[1] is null)
+        UpdateHook();
+        if (!HasBindings)
         {
             ResetKeys();
         }
@@ -64,14 +74,22 @@ internal sealed class WindowsShortcuts : IDisposable
     {
         CancelCapture();
         _capture = capture;
-        _keyboard.Enabled = true;
+        UpdateHook();
     }
 
     public void CancelCapture()
     {
         _capture = null;
-        _keyboard.Enabled = !_disposed && (_bindings[0] is not null || _bindings[1] is not null);
+        UpdateHook();
         ResetKeys();
+    }
+
+    private void UpdateHook()
+    {
+        if (_keyboardHook is { } hook)
+        {
+            hook.Enabled = !_disposed && (_capture is not null || HasBindings);
+        }
     }
 
     private void ResetKeys()
@@ -85,7 +103,24 @@ internal sealed class WindowsShortcuts : IDisposable
 
     private nint OnMessage(nint window, uint message, nint wParam, nint lParam, ref bool handled)
     {
-        if (_capture is not null && message is (>= 0x0100 and <= 0x0107) or AppCommandMessage)
+        if (_rawKeyboard && message == WindowsRawKeyboard.InputMessage)
+        {
+            if (WantsKeyboardInput && WindowsRawKeyboard.TryRead(lParam, out var key))
+            {
+                ReadKeyboard(key.Device, key.Key, key.Scan, key.Down);
+            }
+            // Let Avalonia pass WM_INPUT to DefWindowProc for foreground input cleanup.
+        }
+        else if ((_rawKeyboard && message == WindowsRawKeyboard.DeviceChangeMessage &&
+                  wParam == WindowsRawKeyboard.DeviceRemoval) ||
+                 (message == PowerBroadcastMessage && wParam == ResumeAutomatic))
+        {
+            if (!_captureReady)
+            {
+                ResetKeys();
+            }
+        }
+        else if (_capture is not null && message is (>= 0x0100 and <= 0x0107) or AppCommandMessage)
         {
             handled = true;
             return message == AppCommandMessage ? 1 : 0;
@@ -94,16 +129,16 @@ internal sealed class WindowsShortcuts : IDisposable
         return 0;
     }
 
-    private void ReadKeyboard(ushort key, uint scan, bool extended, bool down)
+    private void ReadKeyboard(nint device, ushort key, uint scan, bool down)
     {
-        if (_disposed || key is 0 or >= 0xff || scan == 0xff
-            || (_capture is null ? _bindings[0] is null && _bindings[1] is null : !_window.IsActive))
+        if (!WantsKeyboardInput || key is 0 or >= 0xff || (scan & 0xff) == 0xff)
         {
             return;
         }
 
-        var physical = scan == 0 ? 0x10000u | key : scan | (extended ? 0x100u : 0u);
-        var logical = LogicalKey(key, extended);
+        const uint NoScan = 0x10000;
+        var physical = (device, (scan & 0xff) == 0 ? NoScan | scan | key : scan);
+        var logical = LogicalKey(key, (scan & WindowsRawKeyboard.ExtendedScan) != 0);
 
         // Pause can arrive without a release and Print Screen can arrive as a release only.
         if (!down && key == PrintScreen && !_held.ContainsKey(physical))
@@ -118,7 +153,7 @@ internal sealed class WindowsShortcuts : IDisposable
         }
     }
 
-    private void HandleKey(uint physical, ushort key, bool down)
+    private void HandleKey((nint Device, uint Scan) physical, ushort key, bool down)
     {
         var changed = down ? _held.TryAdd(physical, key) : _held.Remove(physical, out key);
         if (!changed)
@@ -151,21 +186,35 @@ internal sealed class WindowsShortcuts : IDisposable
         }
         else if (down && _keys.Count != count)
         {
-            // Match again on every press so a larger chord can supersede an overlapping shortcut.
-            _pending = _bindings[0]?.Matches(_keys) == true ? ShortcutAction.Record
-                : _bindings[1]?.Matches(_keys) == true ? ShortcutAction.SaveReplay : null;
+            ArmShortcut(key);
         }
-        else if (!down && _keys.Count != count && _pending is { } action)
+        else if (!down && _keys.Count != count && _pending is { } action &&
+                 _bindings[(int)action] is { } binding && binding.Contains(key))
         {
             _pending = null;
-            var binding = _bindings[(int)action];
             Dispatcher.UIThread.Post(() =>
             {
-                if (_capture is null && ReferenceEquals(binding, _bindings[(int)action]))
+                if (!_disposed && _capture is null && ReferenceEquals(binding, _bindings[(int)action]))
                 {
                     _activate(action);
                 }
             });
+        }
+    }
+
+    private void ArmShortcut(ushort key)
+    {
+        _pending = null;
+        var matchSize = 0;
+        for (var slot = 0; slot < _bindings.Length; slot++)
+        {
+            if (_bindings[slot] is { } binding && binding.KeyCount >= matchSize &&
+                binding.Contains(key) && binding.Matches(_keys))
+            {
+                // An additional key can complete a larger chord. A tie is ambiguous.
+                _pending = binding.KeyCount == matchSize ? null : (ShortcutAction)slot;
+                matchSize = binding.KeyCount;
+            }
         }
     }
 
@@ -224,7 +273,11 @@ internal sealed class WindowsShortcuts : IDisposable
         {
             Win32Properties.RemoveWndProcHookCallback(_window, OnMessage);
         }
-        _keyboard.Dispose();
+        if (_rawKeyboard)
+        {
+            WindowsRawKeyboard.Unregister();
+        }
+        _keyboardHook?.Dispose();
     }
 
     [DllImport("user32.dll", EntryPoint = "MapVirtualKeyW")]
