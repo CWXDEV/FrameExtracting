@@ -178,15 +178,8 @@ internal sealed class ReplayBuffer : IAsyncDisposable
     }
 
     public static Task<string> WriteNumberedClipAsync(string folder, string program, int order,
-        IReadOnlyList<ExportSnapshot> snapshots)
-    {
-        var destination = Path.Combine(folder, FormattableString.Invariant($"{program} {order}.mp4"));
-        return WriteClipAsync(folder, snapshots, partial =>
-        {
-            File.Move(partial, destination);
-            return destination;
-        });
-    }
+        IReadOnlyList<ExportSnapshot> snapshots) =>
+        WriteClipAsync(folder, snapshots, partial => CaptureFile.CompleteNumberedClip(partial, folder, program, order));
 
     private static Task<string> WriteClipAsync(string folder, IReadOnlyList<ExportSnapshot> snapshots,
         Func<string, string> complete) => Task.Run(() => WriteClip(folder, snapshots, complete));

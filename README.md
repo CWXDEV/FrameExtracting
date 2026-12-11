@@ -69,13 +69,13 @@ Shortcuts fire when you release a key in the combination, even if you were alrea
 
 For **Follow active window**, turn on **Separate replay by window** to keep each window visit at its own source resolution. The replay duration applies across all windows together. One save exports each visit in that range as its own MP4. Brief focus changes are ignored, and footage from compatible encoder restarts stays in the same clip. Saving keeps the rolling history available until it ages out. Encoder restarts can leave a short gap.
 
-With **Separate replay by window**, each save creates one folder under **Output folder**, such as `replays - 2026-12-04 18-10-59.315`. The files are named by program and playback order, such as `explorer 1.mp4`, `aion 2.mp4`, and `explorer 3.mp4`.
+With **Separate replay by window**, each save creates one folder under **Output folder**, such as `replays - 2026-12-04 18-10-59.315`. Clips are numbered from 1 in playback order and use `number-program-length.mp4`, such as `1-explorer-00h00m04s.mp4` and `2-aion-00h00m22s.mp4`.
 
 Manual recordings and standard replay saves go in a subfolder named after the captured program's executable. **Follow active window** uses the program captured when the session starts. Display captures and sources without an identifiable program use `unknown`.
 
 Windows shows a notification with the saved file path and an **Open folder** button after saving a recording or replay.
 
-Manual recordings and standard replay saves use `program - yyyy-MM-dd - HH-mm-ss.fff - 00h00m00s.mp4`. The local timestamp marks recording start or when **Save replay** was pressed. Length is the saved video's duration rounded to the nearest second.
+Manual recordings and standard replay saves use `program - yyyy-MM-dd - HH-mm-ss.fff - 00h00m00s.mp4`. The local timestamp marks recording start or when **Save replay** was pressed. In all filenames, length is the saved video's duration rounded to the nearest second.
 
 Replay defaults to 30 seconds. The clip can start slightly earlier at a keyframe, and the newest unfinished fragment is excluded. HEVC and AV1 export write standard MP4 sample tables for Windows playback. With **Separate replay by window** off, a successful save clears the saved portion of the buffer. A failed save preserves the available history. Starting a manual recording clears and pauses any armed replay. After the recording finishes, replay re-arms with an empty buffer if it was armed before.
 

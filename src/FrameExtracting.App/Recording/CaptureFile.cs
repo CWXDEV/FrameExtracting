@@ -45,8 +45,7 @@ internal static class CaptureFile
 
     public static string Complete(string partial, string folder, string program, DateTime timestamp)
     {
-        var seconds = (long)Math.Round(ReadDuration(partial), MidpointRounding.AwayFromZero);
-        var length = FormattableString.Invariant($"{seconds / 3600:00}h{seconds / 60 % 60:00}m{seconds % 60:00}s");
+        var length = FormatLength(partial);
         var name = FormattableString.Invariant($"{program} - {timestamp:yyyy-MM-dd} - {timestamp:HH-mm-ss.fff} - {length}");
         for (var copy = 1; ; copy++)
         {
@@ -63,8 +62,22 @@ internal static class CaptureFile
         }
     }
 
+    public static string CompleteNumberedClip(string partial, string folder, string program, int order)
+    {
+        var length = FormatLength(partial);
+        var destination = Path.Combine(folder, FormattableString.Invariant($"{order}-{program}-{length}.mp4"));
+        File.Move(partial, destination);
+        return destination;
+    }
+
     private static string WithCopySuffix(string name, int copy) =>
         copy == 1 ? name : FormattableString.Invariant($"{name} ({copy})");
+
+    private static string FormatLength(string path)
+    {
+        var seconds = (long)Math.Round(ReadDuration(path), MidpointRounding.AwayFromZero);
+        return FormattableString.Invariant($"{seconds / 3600:00}h{seconds / 60 % 60:00}m{seconds % 60:00}s");
+    }
 
     private static double ReadDuration(string path)
     {
