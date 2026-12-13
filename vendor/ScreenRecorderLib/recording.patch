@@ -1,5 +1,37 @@
+diff --git a/ScreenRecorderLib/Options.h b/ScreenRecorderLib/Options.h
+index 9a1cdaf..8361018 100644
+--- a/ScreenRecorderLib/Options.h
++++ b/ScreenRecorderLib/Options.h
+@@ -490,6 +490,7 @@ namespace ScreenRecorderLib {
+ 		Nullable<bool> _isAudioEnabled;
+ 		Nullable<AudioBitrate> _bitrate;
+ 		Nullable<AudioChannels> _channels;
++		Nullable<bool> _isCaptureAudioSeparateTrack;
+ 
+ 	public:
+ 		AudioOptions() :DynamicAudioOptions() {
+@@ -543,6 +544,19 @@ namespace ScreenRecorderLib {
+ 				OnPropertyChanged("Channels");
+ 			}
+ 		}
++		/// <summary>
++		/// Write audio from capture devices (microphones) to a second audio track instead of mixing it with loopback audio.
++		/// Falls back to a single mixed track if the container rejects the extra track.
++		/// </summary>
++		property Nullable<bool> IsCaptureAudioSeparateTrack {
++			Nullable<bool> get() {
++				return _isCaptureAudioSeparateTrack;
++			}
++			void set(Nullable<bool> value) {
++				_isCaptureAudioSeparateTrack = value;
++				OnPropertyChanged("IsCaptureAudioSeparateTrack");
++			}
++		}
+ 
+ 
+ 	};
 diff --git a/ScreenRecorderLib/Recorder.cpp b/ScreenRecorderLib/Recorder.cpp
-index 9642a8e..1952b0f 100644
+index 9642a8e..7ba25ba 100644
 --- a/ScreenRecorderLib/Recorder.cpp
 +++ b/ScreenRecorderLib/Recorder.cpp
 @@ -6,6 +6,25 @@
@@ -39,7 +71,17 @@ index 9642a8e..1952b0f 100644
  				case VideoEncoderFormat::H265: {
  					encoderOptions = new H265_ENCODER_OPTIONS();
  					break;
-@@ -679,6 +702,8 @@ HRESULT Recorder::CreateOrUpdateNativeRecordingSource(_In_ RecordingSourceBase^
+@@ -117,6 +140,9 @@ void Recorder::SetOptions(RecorderOptions^ options) {
+ 			if (options->AudioOptions->IsAudioPacketPreviewEnabled.HasValue) {
+ 				audioOptions->SetAudioDataPreviewEnabled(options->AudioOptions->IsAudioPacketPreviewEnabled.Value);
+ 			}
++			if (options->AudioOptions->IsCaptureAudioSeparateTrack.HasValue) {
++				audioOptions->SetCaptureSeparateTrack(options->AudioOptions->IsCaptureAudioSeparateTrack.Value);
++			}
+ 			audioOptions->SetAudioSources(CreateAudioSourceList(options->AudioOptions->AudioSources), false);
+ 			m_Rec->SetAudioOptions(audioOptions);
+ 		}
+@@ -679,6 +705,8 @@ HRESULT Recorder::CreateOrUpdateNativeRecordingSource(_In_ RecordingSourceBase^
  				DXGI_OUTPUT_DESC desc;
  				hr = output->GetDesc(&desc);
  				pNativeSource->Type = RecordingSourceType::Display;
@@ -48,7 +90,7 @@ index 9642a8e..1952b0f 100644
  				pNativeSource->SourcePath = desc.DeviceName;
  				pNativeSource->IsCursorCaptureEnabled = displaySource->IsCursorCaptureEnabled;
  				pNativeSource->IsBorderRequired = displaySource->IsBorderRequired;
-@@ -706,7 +731,9 @@ HRESULT Recorder::CreateOrUpdateNativeRecordingSource(_In_ RecordingSourceBase^
+@@ -706,7 +734,9 @@ HRESULT Recorder::CreateOrUpdateNativeRecordingSource(_In_ RecordingSourceBase^
  			HWND windowHandle = (HWND)(windowSource->Handle.ToPointer());
  			if (IsWindow(windowHandle)) {
  				pNativeSource->Type = RecordingSourceType::Window;
@@ -110,11 +152,100 @@ index f3954e2..11a48bb 100644
  	};
  
  	public interface class IVideoEncoder {
+diff --git a/ScreenRecorderLibNative/AudioManager.cpp b/ScreenRecorderLibNative/AudioManager.cpp
+index b0f86fe..0903b72 100644
+--- a/ScreenRecorderLibNative/AudioManager.cpp
++++ b/ScreenRecorderLibNative/AudioManager.cpp
+@@ -281,6 +281,9 @@ FRAME_AUDIO_DATA *AudioManager::GrabAudioSamples()
+ 			LOG_DEBUG("Padded audio with %lu/%lu bytes", audioData->Info->PaddedBytes, audioData->Data.size())
+ 		}
+ 	}
++	if (GetAudioOptions()->IsCaptureSeparateTrack()) {
++		audioData->CaptureData.resize(audioData->Data.size(), 0);
++	}
+ 	return audioData;
+ }
+ 
+@@ -349,13 +352,16 @@ FRAME_AUDIO_DATA *AudioManager::MixAudioSamples(_In_ std::map<WASAPICapture *, s
+ 			capture->GetAudioCaptureSource()->ID,
+ 			reinterpret_cast<const short *>(data.data()),
+ 			data.size() / 2,
+-			capture->GetAudioCaptureSource()->OutputVolumeModifier
++			capture->GetAudioCaptureSource()->OutputVolumeModifier,
++			capture->GetFlow() == eCapture
+ 		});
+ 	}
+ 	const size_t maxSamples = maxSize / 2;
+ 	const size_t streamCount = streams.size();
+ 
++	const bool separateCapture = GetAudioOptions()->IsCaptureSeparateTrack();
+ 	std::vector<float> mixed(maxSamples, 0.0f);
++	std::vector<float> captureMixed(separateCapture ? maxSamples : 0, 0.0f);
+ 	std::vector<float> streamPeak(streamCount, 0.0f);
+ 	std::map<std::wstring, std::vector<BYTE>> sourceDataMap{};
+ 
+@@ -379,7 +385,7 @@ FRAME_AUDIO_DATA *AudioManager::MixAudioSamples(_In_ std::map<WASAPICapture *, s
+ 			if (GetAudioOptions()->IsAudioDataPreviewEnabled()) {
+ 				sourceSamples[i] += ClampSample(sample);
+ 			}
+-			mixed[i] += sample;
++			(separateCapture && streams[s].isCapture ? captureMixed : mixed)[i] += sample;
+ 		}
+ 		streamPeak[s] = peak;
+ 	}
+@@ -400,6 +406,18 @@ FRAME_AUDIO_DATA *AudioManager::MixAudioSamples(_In_ std::map<WASAPICapture *, s
+ 		outputSamples[i] = ClampSample(sample);
+ 	}
+ 
++	std::vector<BYTE> captureOutput(separateCapture ? maxSize : 0);
++	short *captureSamples = reinterpret_cast<short *>(captureOutput.data());
++	for (size_t i = 0; i < captureMixed.size(); ++i) {
++		float sample = captureMixed[i] * masterVolume;
++		double sampleVolume = std::abs(sample) / SHORT_MAX;
++		if (sampleVolume > maxMasterGain) {
++			maxMasterGain = sampleVolume;
++		}
++
++		captureSamples[i] = ClampSample(sample);
++	}
++
+ 	FRAME_AUDIO_INFO *info = new FRAME_AUDIO_INFO();
+ 	info->Gain = maxMasterGain;
+ 	info->Sources.reserve(streamCount);
+@@ -414,6 +432,7 @@ FRAME_AUDIO_DATA *AudioManager::MixAudioSamples(_In_ std::map<WASAPICapture *, s
+ 		info->Sources.push_back(source);
+ 	}
+ 	FRAME_AUDIO_DATA *data = new FRAME_AUDIO_DATA(output, info, 0);
++	data->CaptureData = std::move(captureOutput);
+ 	return data;
+ }
+ 
+diff --git a/ScreenRecorderLibNative/AudioManager.h b/ScreenRecorderLibNative/AudioManager.h
+index d7ef5e7..0807c0a 100644
+--- a/ScreenRecorderLibNative/AudioManager.h
++++ b/ScreenRecorderLibNative/AudioManager.h
+@@ -22,6 +22,7 @@ private:
+ 		const short *samples;
+ 		size_t sampleCount;
+ 		float volume;
++		bool isCapture;
+ 	};
+ 
+ 	bool const IsAnyAudioCapturesActive();
 diff --git a/ScreenRecorderLibNative/CommonTypes.h b/ScreenRecorderLibNative/CommonTypes.h
-index 1d61131..f9b6320 100644
+index 1d61131..b866555 100644
 --- a/ScreenRecorderLibNative/CommonTypes.h
 +++ b/ScreenRecorderLibNative/CommonTypes.h
-@@ -309,6 +309,7 @@ public:
+@@ -71,6 +71,8 @@ struct FRAME_AUDIO_INFO {
+ struct FRAME_AUDIO_DATA {
+ public:
+ 	std::vector<BYTE> Data;
++	//Audio from capture devices when they are written to their own track, else empty.
++	std::vector<BYTE> CaptureData;
+ 	std::unique_ptr<FRAME_AUDIO_INFO> Info;
+ 	UINT64 QpcTimestamp;
+ 
+@@ -309,6 +311,7 @@ public:
  	/// Toggles the display of a yellow border around recorded displays and windows when using Windows Graphics Capture on Windows 10 2104 or newer. If false, it will be hidden.
  	/// </summary>
  	std::optional<bool> IsBorderRequired;
@@ -122,7 +253,31 @@ index 1d61131..f9b6320 100644
  	/// <summary>
  	/// Toggles video frame preview on and off for this source.
  	/// </summary>
-@@ -716,6 +717,10 @@ public:
+@@ -562,6 +565,7 @@ protected:
+ 	float m_MasterVolumeModifier = 1;
+ 	UINT32 m_InputMasterChannel = 0;
+ 	bool m_IsAudioDataPreviewEnabled = false;
++	bool m_IsCaptureSeparateTrack = false;
+ 
+ 	void Notify(HANDLE h) {
+ 		SetEvent(h);
+@@ -589,6 +593,7 @@ public:
+ 	void SetAudioEnabled(bool value) { m_IsAudioEnabled = value; Notify(OnPropertyChangedEvent); }
+ 	void SetInputDeviceMasterChannel(int value) { m_InputMasterChannel = value; Notify(OnPropertyChangedEvent); }
+ 	void SetAudioDataPreviewEnabled(bool value) { m_IsAudioDataPreviewEnabled = value; }
++	void SetCaptureSeparateTrack(bool value) { m_IsCaptureSeparateTrack = value; }
+ 	void SetAudioSources(std::vector<AUDIO_SOURCE> &sources, std::optional<bool> notify = true) {
+ 
+ 		bool itemsChanged = false;
+@@ -625,6 +630,7 @@ public:
+ 	UINT32 GetAudioSamplesPerSecond() const { return AUDIO_SAMPLES_PER_SECOND; }
+ 	UINT32 GetInputMasterChannel() const { return m_InputMasterChannel; }
+ 	bool IsAudioDataPreviewEnabled() const { return m_IsAudioDataPreviewEnabled; }
++	bool IsCaptureSeparateTrack() const { return m_IsCaptureSeparateTrack; }
+ 	std::vector<AUDIO_SOURCE *> &GetAudioSources() { return m_AudioSources; }
+ };
+ 
+@@ -716,6 +722,10 @@ public:
  	virtual GUID GetVideoEncoderFormat() override { return MFVideoFormat_HEVC; }
  };
  
@@ -426,16 +581,53 @@ index 0000000..b88bc90
 +}
 +
 diff --git a/ScreenRecorderLibNative/OutputManager.cpp b/ScreenRecorderLibNative/OutputManager.cpp
-index 6ec1164..77314d4 100644
+index 6ec1164..40e798f 100644
 --- a/ScreenRecorderLibNative/OutputManager.cpp
 +++ b/ScreenRecorderLibNative/OutputManager.cpp
-@@ -1,4 +1,5 @@
+@@ -1,8 +1,11 @@
  #include "OutputManager.h"
 +#include "HevcFragmentedSink.h"
  #include "screengrab.h"
  #include <ppltasks.h> 
  #include <concrt.h>
-@@ -414,7 +415,10 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
+ #include <filesystem>
++#include <algorithm>
++#include <climits>
+ #include "LogMediaType.h"
+ using namespace std;
+ using namespace concurrency;
+@@ -199,8 +202,28 @@ HRESULT OutputManager::RenderFrame(_In_ const FrameWriteModel &model) {
+ 			return hr;//Stop recording if we fail
+ 		}
+ 
+-		if (model.Audio.size() > 0) {
+-			hr = WriteAudioSamplesToVideo(model.AudioStartPos, model.AudioDuration, m_AudioStreamIndex, model.Audio.data(), (DWORD)model.Audio.size());
++		const std::vector<BYTE> *audio = &model.Audio;
++		std::vector<BYTE> mixedAudio;
++		if (!model.CaptureAudio.empty() && !m_CaptureAudioStreamIndex) {
++			// The container did not accept a second audio track, so mix the capture audio back in.
++			mixedAudio = model.Audio;
++			auto mixed = reinterpret_cast<short *>(mixedAudio.data());
++			auto capture = reinterpret_cast<const short *>(model.CaptureAudio.data());
++			for (size_t i = 0; i < min(mixedAudio.size(), model.CaptureAudio.size()) / 2; i++) {
++				mixed[i] = static_cast<short>(std::clamp(static_cast<int>(mixed[i]) + capture[i], SHRT_MIN, SHRT_MAX));
++			}
++			audio = &mixedAudio;
++		}
++		if (m_CaptureAudioStreamIndex && model.CaptureAudio.size() > 0) {
++			hr = WriteAudioSamplesToVideo(model.AudioStartPos, model.AudioDuration, *m_CaptureAudioStreamIndex, model.CaptureAudio.data(), (DWORD)model.CaptureAudio.size());
++			if (FAILED(hr)) {
++				_com_error err(hr);
++				LOG_ERROR(L"Writing of capture audio sample with start pos %lld ms failed: %s", (HundredNanosToMillis(model.AudioStartPos)), err.ErrorMessage());
++				return hr;
++			}
++		}
++		if (audio->size() > 0) {
++			hr = WriteAudioSamplesToVideo(model.AudioStartPos, model.AudioDuration, m_AudioStreamIndex, audio->data(), (DWORD)audio->size());
+ 			if (FAILED(hr)) {
+ 				_com_error err(hr);
+ 				LOG_ERROR(L"Writing of audio sample with start pos %lld ms failed: %s", (HundredNanosToMillis(model.AudioStartPos)), err.ErrorMessage());
+@@ -414,17 +437,37 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
  
  	//Creates a streaming writer
  	CComPtr<IMFMediaSink> pMp4StreamSink = nullptr;
@@ -447,7 +639,22 @@ index 6ec1164..77314d4 100644
  		RETURN_ON_BAD_HR(MFCreateFMPEG4MediaSink(pOutStream, pVideoMediaTypeOut, pAudioMediaTypeOut, &pMp4StreamSink));
  	}
  	else {
-@@ -425,6 +429,11 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
+ 		RETURN_ON_BAD_HR(MFCreateMPEG4MediaSink(pOutStream, pVideoMediaTypeOut, pAudioMediaTypeOut, &pMp4StreamSink));
+ 	}
++	m_CaptureAudioStreamIndex.reset();
++	DWORD captureAudioStreamIndex = 2;
++	bool hasCaptureAudioStream = false;
++	if (pAudioMediaTypeOut && GetAudioOptions()->IsCaptureSeparateTrack()) {
++		CComPtr<IMFStreamSink> pCaptureStreamSink;
++		HRESULT addHr = pMp4StreamSink->AddStreamSink(captureAudioStreamIndex, pAudioMediaTypeOut, &pCaptureStreamSink);
++		hasCaptureAudioStream = SUCCEEDED(addHr);
++		if (!hasCaptureAudioStream) {
++			_com_error err(addHr);
++			LOG_WARN(L"Could not add a separate capture audio track, mixing it into the main track instead: %s", err.ErrorMessage());
++		}
++	}
+ 	pAudioMediaTypeOut.Release();
+ 
  	RETURN_ON_BAD_HR(MFCreateAttributes(&pAttributes, 7));
  	RETURN_ON_BAD_HR(pAttributes->SetGUID(MF_TRANSCODE_CONTAINERTYPE, GetEncoderOptions()->IsFragmentedMp4Enabled() ? MFTranscodeContainerType_FMPEG4 : MFTranscodeContainerType_MPEG4));
  	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, GetEncoderOptions()->IsHardwareEncodingEnabled()));
@@ -459,8 +666,49 @@ index 6ec1164..77314d4 100644
  	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_MPEG4SINK_MOOV_BEFORE_MDAT, GetEncoderOptions()->IsFastStartEnabled()));
  	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_LOW_LATENCY, GetEncoderOptions()->IsLowLatencyModeEnabled()));
  	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, GetEncoderOptions()->IsThrottlingDisabled()));
+@@ -460,6 +503,9 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
+ 	RETURN_ON_BAD_HR(hr);
+ 	if (pAudioMediaTypeIn) {
+ 		RETURN_ON_BAD_HR(pSinkWriter->SetInputMediaType(audioStreamIndex, pAudioMediaTypeIn, nullptr));
++		if (hasCaptureAudioStream) {
++			RETURN_ON_BAD_HR(pSinkWriter->SetInputMediaType(captureAudioStreamIndex, pAudioMediaTypeIn, nullptr));
++		}
+ 	}
+ 
+ 	// Tell the sink writer to start accepting data.
+@@ -470,6 +516,9 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
+ 	(*ppWriter)->AddRef();
+ 	*pVideoStreamIndex = videoStreamIndex;
+ 	*pAudioStreamIndex = audioStreamIndex;
++	if (hasCaptureAudioStream) {
++		m_CaptureAudioStreamIndex = captureAudioStreamIndex;
++	}
+ 	return S_OK;
+ }
+ 
+diff --git a/ScreenRecorderLibNative/OutputManager.h b/ScreenRecorderLibNative/OutputManager.h
+index 2198e92..de7dec4 100644
+--- a/ScreenRecorderLibNative/OutputManager.h
++++ b/ScreenRecorderLibNative/OutputManager.h
+@@ -25,6 +25,8 @@ struct FrameWriteModel
+ 	int PaddedBytes;
+ 	//The audio sample bytes for this frame.
+ 	std::vector<BYTE> Audio;
++	//The capture device audio bytes for this frame, when written to a separate track.
++	std::vector<BYTE> CaptureAudio;
+ 	//The frame texture.
+ 	ID3D11Texture2D *Frame;
+ 	//The QPC (query performance counter) timestamp of the beginning of the audio packet as reported by the audio device.
+@@ -79,6 +81,7 @@ private:
+ 	IStream *m_OutStream;
+ 	DWORD m_VideoStreamIndex;
+ 	DWORD m_AudioStreamIndex;
++	std::optional<DWORD> m_CaptureAudioStreamIndex;
+ 	HANDLE m_FinalizeEvent;
+ 	std::wstring m_OutputFolder;
+ 	std::wstring m_OutputFullPath;
 diff --git a/ScreenRecorderLibNative/RecordingManager.cpp b/ScreenRecorderLibNative/RecordingManager.cpp
-index 0f72681..633e314 100644
+index 0f72681..b8f0269 100644
 --- a/ScreenRecorderLibNative/RecordingManager.cpp
 +++ b/ScreenRecorderLibNative/RecordingManager.cpp
 @@ -593,6 +593,10 @@ REC_RESULT RecordingManager::StartRecorderLoop(_In_ const std::vector<RECORDING_
@@ -474,6 +722,14 @@ index 0f72681..633e314 100644
  			if (SUCCEEDED(hr)) {
  				m_TimelineManager->OnVideoFrame();
  				if (capturedFrame.FrameUpdateCount > 0) {
+@@ -703,6 +707,7 @@ HRESULT RecordingManager::PrepareAndRenderFrame(_In_ CComPtr<ID3D11Texture2D> pT
+ 	if (pAudioData) {
+ 		model.AudioQpcPosition = pAudioData->QpcTimestamp;
+ 		model.Audio = std::move(pAudioData->Data);
++		model.CaptureAudio = std::move(pAudioData->CaptureData);
+ 		if (pAudioData->Info) {
+ 			model.PaddedBytes = static_cast<int>(pAudioData->Info->PaddedBytes);
+ 		}
 diff --git a/ScreenRecorderLibNative/ScreenCaptureManager.cpp b/ScreenRecorderLibNative/ScreenCaptureManager.cpp
 index a4737b8..36a97b4 100644
 --- a/ScreenRecorderLibNative/ScreenCaptureManager.cpp

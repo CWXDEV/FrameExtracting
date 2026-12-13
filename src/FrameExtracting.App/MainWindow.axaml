@@ -341,6 +341,16 @@
                   <CheckBox x:Name="DesktopAudio" Content="Desktop audio" IsChecked="True" />
                   <CheckBox x:Name="Microphone" Content="Microphone" />
                 </StackPanel>
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                  <TextBlock Classes="capture-label" Text="Microphone volume" VerticalAlignment="Center" />
+                  <Slider Grid.Column="1" x:Name="MicrophoneVolume" Minimum="0" Maximum="200" Value="100"
+                          SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True"
+                          AutomationProperties.Name="Microphone volume in percent" />
+                  <TextBlock Grid.Column="2" x:Name="MicrophoneVolumeLabel" Classes="capture-label" Text="100%"
+                             MinWidth="40" TextAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+                <CheckBox x:Name="SeparateMicrophoneTrack" Content="Microphone on its own audio track"
+                          ToolTip.Tip="Desktop audio and the microphone are saved as two audio tracks instead of one mix." />
               </StackPanel>
 
               <StackPanel Spacing="6">

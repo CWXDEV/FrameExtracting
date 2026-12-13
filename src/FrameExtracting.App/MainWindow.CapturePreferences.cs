@@ -39,12 +39,17 @@ public partial class MainWindow
         CaptureResolutionPicker.SelectedIndex = preferences.UseSourceResolution ? 1 : 0;
         DesktopAudio.IsChecked = preferences.DesktopAudio;
         Microphone.IsChecked = preferences.Microphone;
+        MicrophoneVolume.Value = Math.Clamp(preferences.MicrophoneVolume, 0, 200);
+        UpdateMicrophoneVolumeLabel();
+        SeparateMicrophoneTrack.IsChecked = preferences.SeparateMicrophoneTrack;
         CaptureIndicatorToggle.IsChecked = preferences.ShowIndicator;
         ReplaySeconds.Value = Math.Clamp(preferences.ReplaySeconds, 5, 1200);
         ReplayStorage.SelectedIndex = preferences.UseDiskReplay ? 1 : 0;
         SeparateReplayToggle.IsChecked = preferences.SeparateReplayByWindow;
         StartAsAdministratorToggle.IsChecked = preferences.StartAsAdministrator;
     }
+
+    private void UpdateMicrophoneVolumeLabel() => MicrophoneVolumeLabel.Text = $"{SelectedMicrophoneVolume}%";
 
     private static string? GetSavedFolder(string? path)
     {
@@ -74,8 +79,22 @@ public partial class MainWindow
         ReplayStorage.SelectionChanged += (_, _) => ScheduleCapturePreferencesSave();
         VideoBitrate.ValueChanged += (_, _) => ScheduleCapturePreferencesSave();
         ReplaySeconds.ValueChanged += (_, _) => ScheduleCapturePreferencesSave();
-        DesktopAudio.IsCheckedChanged += (_, _) => ScheduleCapturePreferencesSave();
-        Microphone.IsCheckedChanged += (_, _) => ScheduleCapturePreferencesSave();
+        DesktopAudio.IsCheckedChanged += (_, _) =>
+        {
+            UpdateControls();
+            ScheduleCapturePreferencesSave();
+        };
+        SeparateMicrophoneTrack.IsCheckedChanged += (_, _) => ScheduleCapturePreferencesSave();
+        Microphone.IsCheckedChanged += (_, _) =>
+        {
+            UpdateControls();
+            ScheduleCapturePreferencesSave();
+        };
+        MicrophoneVolume.ValueChanged += (_, _) =>
+        {
+            UpdateMicrophoneVolumeLabel();
+            ScheduleCapturePreferencesSave();
+        };
         CaptureIndicatorToggle.IsCheckedChanged += (_, _) => ScheduleCapturePreferencesSave();
         SeparateReplayToggle.IsCheckedChanged += (_, _) => ScheduleCapturePreferencesSave();
         StartAsAdministratorToggle.IsCheckedChanged += (_, _) => SaveCapturePreferences();
@@ -108,6 +127,8 @@ public partial class MainWindow
             UseSourceResolution = CaptureResolutionPicker.SelectedIndex == 1,
             DesktopAudio = DesktopAudio.IsChecked == true,
             Microphone = Microphone.IsChecked == true,
+            MicrophoneVolume = SelectedMicrophoneVolume,
+            SeparateMicrophoneTrack = SeparateMicrophoneTrack.IsChecked == true,
             ShowIndicator = CaptureIndicatorToggle.IsChecked == true,
             ReplaySeconds = (int)(ReplaySeconds.Value ?? 30),
             UseDiskReplay = ReplayStorage.SelectedIndex == 1,

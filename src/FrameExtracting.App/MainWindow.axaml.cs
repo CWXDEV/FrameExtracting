@@ -527,11 +527,13 @@ public partial class MainWindow : Window
 
     private int SelectedFrameRate => FrameRate.SelectedIndex == 1 ? 30 : 60;
     private int SelectedBitrate => Math.Clamp((int)(VideoBitrate.Value ?? 12), 1, 200);
+    private int SelectedMicrophoneVolume => (int)Math.Round(MicrophoneVolume.Value);
     private VideoCodec SelectedCodec => (VideoCodecPicker.SelectedItem as VideoCodecChoice)?.Codec ?? VideoCodec.H264;
 
     private RecordingOptions GetRecordingOptions(CaptureSource source) =>
         new(source, SelectedFrameRate, DesktopAudio.IsChecked == true, Microphone.IsChecked == true,
-            SelectedCodec, CaptureResolutionPicker.SelectedIndex == 1, SelectedBitrate);
+            SelectedCodec, CaptureResolutionPicker.SelectedIndex == 1, SelectedBitrate, SelectedMicrophoneVolume,
+            SeparateMicrophoneTrack.IsChecked == true);
 
 
     private void UpdateControls()
@@ -544,6 +546,8 @@ public partial class MainWindow : Window
             DesktopAudio.IsEnabled = Microphone.IsEnabled = FrameRate.IsEnabled =
             CaptureResolutionPicker.IsEnabled = VideoBitrate.IsEnabled = canConfigure;
         VideoCodecPicker.IsEnabled = canConfigure;
+        MicrophoneVolume.IsEnabled = canConfigure && Microphone.IsChecked == true;
+        SeparateMicrophoneTrack.IsEnabled = canConfigure && Microphone.IsChecked == true && DesktopAudio.IsChecked == true;
         ReplaySeconds.IsEnabled = ReplayStorage.IsEnabled = ReplayFolderButton.IsEnabled = canConfigure;
         SeparateReplayToggle.IsEnabled = canConfigure && SourcePicker.SelectedItem is CaptureSource { Kind: CaptureSourceKind.ActiveWindow };
         RecordingButton.IsEnabled = !_closing && (_session is not null

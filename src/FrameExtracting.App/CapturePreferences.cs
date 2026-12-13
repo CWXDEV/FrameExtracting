@@ -23,6 +23,8 @@ internal sealed record CapturePreferences
     public bool UseSourceResolution { get; init; }
     public bool DesktopAudio { get; init; } = true;
     public bool Microphone { get; init; }
+    public int MicrophoneVolume { get; init; } = 100;
+    public bool SeparateMicrophoneTrack { get; init; }
     public bool ShowIndicator { get; init; }
     public int ReplaySeconds { get; init; } = 30;
     public bool UseDiskReplay { get; init; }

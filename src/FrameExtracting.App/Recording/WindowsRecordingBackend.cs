@@ -222,15 +222,20 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
             source.Stretch = StretchMode.UniformToFill;
         }
 
-        var audio = new AudioOptions { IsAudioEnabled = options.DesktopAudio || options.Microphone };
+        var audio = new AudioOptions
+        {
+            IsAudioEnabled = options.DesktopAudio || options.Microphone,
+            IsCaptureAudioSeparateTrack = options.DesktopAudio && options.Microphone && options.SeparateMicrophoneTrack
+        };
         if (options.DesktopAudio)
         {
             audio.AudioSources.Add(LoopbackAudioSource.Default);
         }
 
-        if (options.Microphone)
+        if (options.Microphone && CaptureAudioSource.Default is { } microphone)
         {
-            audio.AudioSources.Add(CaptureAudioSource.Default);
+            microphone.Volume = options.MicrophoneVolumePercent / 100f;
+            audio.AudioSources.Add(microphone);
         }
 
         return new RecorderOptions

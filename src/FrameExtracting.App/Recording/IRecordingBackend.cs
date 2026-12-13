@@ -19,7 +19,8 @@ internal sealed record VideoCodecChoice(VideoCodec Codec, string Name)
 }
 
 internal sealed record RecordingOptions(CaptureSource Source, int FramesPerSecond, bool DesktopAudio, bool Microphone,
-    VideoCodec Codec = VideoCodec.H264, bool UseSourceResolution = false, int BitrateMbps = 12);
+    VideoCodec Codec = VideoCodec.H264, bool UseSourceResolution = false, int BitrateMbps = 12,
+    int MicrophoneVolumePercent = 100, bool SeparateMicrophoneTrack = false);
 
 internal interface IRecordingBackend
 {
