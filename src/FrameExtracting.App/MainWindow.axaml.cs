@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -95,7 +96,7 @@ public partial class MainWindow : Window
     {
         var open = new NativeMenuItem("Open FrameExtracting");
         var quit = new NativeMenuItem("Quit");
-        using var iconStream = AssetLoader.Open(new Uri("avares://FrameExtracting.App/Assets/FrameExtracting.ico"));
+        using var iconStream = AssetLoader.Open(new Uri("avares://FrameExtracting/Assets/FrameExtracting.ico"));
         var icon = new TrayIcon
         {
             Icon = new WindowIcon(iconStream),
@@ -432,6 +433,7 @@ public partial class MainWindow : Window
             _replay = null;
             _stoppingReplay = false;
             ReplayAvailable.Text = "";
+            ReleaseReplayMemory();
             UpdateControls();
             if (_closing && !_recordingRequested)
             {
@@ -492,6 +494,16 @@ public partial class MainWindow : Window
             UpdateControls();
             UpdateReplayAvailability();
         }
+    }
+
+    // The buffer's fragments live on the large object heap, which an idle app would otherwise not collect
+    // or hand back to Windows until something else triggers a full GC.
+    private static void ReleaseReplayMemory()
+    {
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
     }
 
     private void StopReplay()
