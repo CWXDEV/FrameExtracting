@@ -44,6 +44,7 @@ internal sealed class ReplayBuffer : IAsyncDisposable
     private readonly TaskCompletionSource<Exception> _error = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Task _consumer;
     private const int MaximumQueuedBytes = 16 * 1024 * 1024;
+    private static readonly long HardLimitMargin = TimeSpan.FromSeconds(30).Ticks;
     private long _queuedBytes;
     private long _diskSequence;
     private readonly List<string> _deferredDeletes = new();
@@ -356,18 +357,32 @@ internal sealed class ReplayBuffer : IAsyncDisposable
             var nextKeyframe = _entries.LastOrDefault(entry => entry.Fragment.Keyframe <= target);
             while (nextKeyframe is not null && _entries.First is { } first && !ReferenceEquals(first.Value, nextKeyframe))
             {
-                _entries.RemoveFirst();
-                if (first.Value.Path is { } path)
-                {
-                    if (_exportEntries?.Contains(first.Value) == true)
-                    {
-                        _deferredDeletes.Add(path);
-                    }
-                    else
-                    {
-                        Delete(path);
-                    }
-                }
+                RemoveOldest();
+            }
+
+            // Encoders that rarely emit keyframes must not grow the buffer without bound: past the margin, drop
+            // media even though saves then start at a later keyframe.
+            var hardTarget = target - HardLimitMargin;
+            while (_entries.First is { } oldest && oldest.Value.Fragment.End <= hardTarget)
+            {
+                RemoveOldest();
+            }
+        }
+    }
+
+    private void RemoveOldest()
+    {
+        var first = _entries.First!.Value;
+        _entries.RemoveFirst();
+        if (first.Path is { } path)
+        {
+            if (_exportEntries?.Contains(first) == true)
+            {
+                _deferredDeletes.Add(path);
+            }
+            else
+            {
+                Delete(path);
             }
         }
     }

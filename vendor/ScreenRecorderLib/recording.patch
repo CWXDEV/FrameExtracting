@@ -581,7 +581,7 @@ index 0000000..b88bc90
 +}
 +
 diff --git a/ScreenRecorderLibNative/OutputManager.cpp b/ScreenRecorderLibNative/OutputManager.cpp
-index 6ec1164..40e798f 100644
+index 6ec1164..dc4ec6a 100644
 --- a/ScreenRecorderLibNative/OutputManager.cpp
 +++ b/ScreenRecorderLibNative/OutputManager.cpp
 @@ -1,8 +1,11 @@
@@ -596,7 +596,16 @@ index 6ec1164..40e798f 100644
  #include "LogMediaType.h"
  using namespace std;
  using namespace concurrency;
-@@ -199,8 +202,28 @@ HRESULT OutputManager::RenderFrame(_In_ const FrameWriteModel &model) {
+@@ -137,6 +140,8 @@ HRESULT OutputManager::FinalizeRecording()
+ 	LOG_INFO("Cleaning up resources");
+ 	LOG_INFO("Finalizing recording");
+ 	HRESULT finalizeResult = S_OK;
++	m_VideoEncoderApi.Release();
++	m_LastKeyframeRequest.reset();
+ 	if (m_SinkWriter) {
+ 
+ 		finalizeResult = m_SinkWriter->Finalize();
+@@ -199,8 +204,28 @@ HRESULT OutputManager::RenderFrame(_In_ const FrameWriteModel &model) {
  			return hr;//Stop recording if we fail
  		}
  
@@ -627,7 +636,7 @@ index 6ec1164..40e798f 100644
  			if (FAILED(hr)) {
  				_com_error err(hr);
  				LOG_ERROR(L"Writing of audio sample with start pos %lld ms failed: %s", (HundredNanosToMillis(model.AudioStartPos)), err.ErrorMessage());
-@@ -414,17 +437,37 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
+@@ -414,17 +439,37 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
  
  	//Creates a streaming writer
  	CComPtr<IMFMediaSink> pMp4StreamSink = nullptr;
@@ -666,7 +675,7 @@ index 6ec1164..40e798f 100644
  	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_MPEG4SINK_MOOV_BEFORE_MDAT, GetEncoderOptions()->IsFastStartEnabled()));
  	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_LOW_LATENCY, GetEncoderOptions()->IsLowLatencyModeEnabled()));
  	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, GetEncoderOptions()->IsThrottlingDisabled()));
-@@ -460,6 +503,9 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
+@@ -460,8 +505,13 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
  	RETURN_ON_BAD_HR(hr);
  	if (pAudioMediaTypeIn) {
  		RETURN_ON_BAD_HR(pSinkWriter->SetInputMediaType(audioStreamIndex, pAudioMediaTypeIn, nullptr));
@@ -675,8 +684,12 @@ index 6ec1164..40e798f 100644
 +		}
  	}
  
++	ConfigureKeyframeInterval(pSinkWriter, videoStreamIndex);
++
  	// Tell the sink writer to start accepting data.
-@@ -470,6 +516,9 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
+ 	RETURN_ON_BAD_HR(pSinkWriter->BeginWriting());
+ 
+@@ -470,9 +520,68 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
  	(*ppWriter)->AddRef();
  	*pVideoStreamIndex = videoStreamIndex;
  	*pAudioStreamIndex = audioStreamIndex;
@@ -686,11 +699,87 @@ index 6ec1164..40e798f 100644
  	return S_OK;
  }
  
++namespace {
++	constexpr UINT32 KEYFRAME_INTERVAL_SECONDS = 2;
++	constexpr INT64 KEYFRAME_INTERVAL_100_NANOS = KEYFRAME_INTERVAL_SECONDS * 10'000'000LL;
++}
++
++void OutputManager::ConfigureKeyframeInterval(_In_ IMFSinkWriter *pSinkWriter, _In_ DWORD videoStreamIndex)
++{
++	m_VideoEncoderApi.Release();
++	m_LastKeyframeRequest.reset();
++	m_KeyframeRequestFailed = false;
++	HRESULT hr = pSinkWriter->GetServiceForStream(videoStreamIndex, GUID_NULL, IID_PPV_ARGS(&m_VideoEncoderApi));
++	if (FAILED(hr)) {
++		m_VideoEncoderApi.Release();
++		_com_error err(hr);
++		LOG_WARN(L"Could not access the video encoder to set the keyframe interval: %s", err.ErrorMessage());
++		return;
++	}
++	// A frame-count GOP is only a backup: with a variable frame rate it can span far longer than intended.
++	VARIANT gopSize{};
++	gopSize.vt = VT_UI4;
++	gopSize.ulVal = max(1u, GetEncoderOptions()->GetVideoFps()) * KEYFRAME_INTERVAL_SECONDS;
++	hr = m_VideoEncoderApi->SetValue(&CODECAPI_AVEncMPVGOPSize, &gopSize);
++	if (FAILED(hr) && hr != E_NOTIMPL) {
++		_com_error err(hr);
++		LOG_WARN(L"Could not set the video encoder GOP size: %s", err.ErrorMessage());
++	}
++}
++
++// Forces a keyframe at least every KEYFRAME_INTERVAL_SECONDS of media time, however many frames that is.
++void OutputManager::RequestPeriodicKeyframe(_In_ INT64 frameStartPos)
++{
++	if (!m_VideoEncoderApi || m_KeyframeRequestFailed) {
++		return;
++	}
++	if (!m_LastKeyframeRequest.has_value()) {
++		// The first frame is always a keyframe.
++		m_LastKeyframeRequest = frameStartPos;
++		return;
++	}
++	if (frameStartPos >= *m_LastKeyframeRequest && frameStartPos - *m_LastKeyframeRequest < KEYFRAME_INTERVAL_100_NANOS) {
++		return;
++	}
++	m_LastKeyframeRequest = frameStartPos;
++	VARIANT force{};
++	force.vt = VT_UI4;
++	force.ulVal = 1;
++	HRESULT hr = m_VideoEncoderApi->SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &force);
++	if (FAILED(hr)) {
++		m_KeyframeRequestFailed = true;
++		if (hr != E_NOTIMPL) {
++			_com_error err(hr);
++			LOG_WARN(L"Could not request a video keyframe: %s", err.ErrorMessage());
++		}
++	}
++}
++
+ HRESULT OutputManager::WriteFrameToVideo(_In_ INT64 frameStartPos, _In_ INT64 frameDuration, _In_ DWORD streamIndex, _In_ ID3D11Texture2D *pAcquiredDesktopImage)
+ {
+ 	//The encoder works async, so the input frame has to be copied, else it can be overwritten before the encoder uses it. See issue #277.
+@@ -518,6 +627,7 @@ HRESULT OutputManager::WriteFrameToVideo(_In_ INT64 frameStartPos, _In_ INT64 fr
+ 
+ 	if (SUCCEEDED(hr))
+ 	{
++		RequestPeriodicKeyframe(frameStartPos);
+ 		if (m_UseManualNV12Converter) {
+ 			//Run media transform to convert sample to MFVideoFormat_NV12
+ 
 diff --git a/ScreenRecorderLibNative/OutputManager.h b/ScreenRecorderLibNative/OutputManager.h
-index 2198e92..de7dec4 100644
+index 2198e92..2673326 100644
 --- a/ScreenRecorderLibNative/OutputManager.h
 +++ b/ScreenRecorderLibNative/OutputManager.h
-@@ -25,6 +25,8 @@ struct FrameWriteModel
+@@ -7,6 +7,8 @@
+ #include "cleanup.h"
+ #include "fifo_map.h"
+ #include <mfreadwrite.h>
++#include <strmif.h>
++#include <optional>
+ #include <atlbase.h>
+ #include "TimelineManager.h"
+ #include "AudioDriftCorrector.h"
+@@ -25,6 +27,8 @@ struct FrameWriteModel
  	int PaddedBytes;
  	//The audio sample bytes for this frame.
  	std::vector<BYTE> Audio;
@@ -699,7 +788,7 @@ index 2198e92..de7dec4 100644
  	//The frame texture.
  	ID3D11Texture2D *Frame;
  	//The QPC (query performance counter) timestamp of the beginning of the audio packet as reported by the audio device.
-@@ -79,6 +81,7 @@ private:
+@@ -79,11 +83,16 @@ private:
  	IStream *m_OutStream;
  	DWORD m_VideoStreamIndex;
  	DWORD m_AudioStreamIndex;
@@ -707,6 +796,24 @@ index 2198e92..de7dec4 100644
  	HANDLE m_FinalizeEvent;
  	std::wstring m_OutputFolder;
  	std::wstring m_OutputFullPath;
+ 	CRITICAL_SECTION m_CriticalSection;
+ 	bool m_UseManualNV12Converter;
++	// Forces periodic keyframes so fragmented output can be trimmed and joined at regular points.
++	CComPtr<ICodecAPI> m_VideoEncoderApi;
++	std::optional<INT64> m_LastKeyframeRequest;
++	bool m_KeyframeRequestFailed = false;
+ 
+ 	inline std::shared_ptr<AUDIO_OPTIONS> GetAudioOptions() { return m_AudioOptions; }
+ 	inline std::shared_ptr<ENCODER_OPTIONS> GetEncoderOptions() { return m_EncoderOptions; }
+@@ -95,6 +104,8 @@ private:
+ 	HRESULT ConfigureOutputMediaTypes(_In_ UINT destWidth, _In_ UINT destHeight, _Outptr_ IMFMediaType **pVideoMediaTypeOut, _Outptr_result_maybenull_ IMFMediaType **pAudioMediaTypeOut);
+ 	HRESULT ConfigureInputMediaTypes(_In_ UINT sourceWidth, _In_ UINT sourceHeight, _In_ MFVideoRotationFormat rotationFormat, _In_ IMFMediaType *pVideoMediaTypeOut, _Outptr_ IMFMediaType **pVideoMediaTypeIn, _Outptr_result_maybenull_ IMFMediaType **pAudioMediaTypeIn);
+ 	HRESULT InitializeVideoSinkWriter(_In_ IMFByteStream *pOutStream, _In_ RECT sourceRect, _In_ SIZE outputFrameSize, _In_ DXGI_MODE_ROTATION rotation, _In_ IMFSinkWriterCallback *pCallback, _Outptr_ IMFSinkWriter **ppWriter, _Out_ DWORD *pVideoStreamIndex, _Out_ DWORD *pAudioStreamIndex);
++	void ConfigureKeyframeInterval(_In_ IMFSinkWriter *pSinkWriter, _In_ DWORD videoStreamIndex);
++	void RequestPeriodicKeyframe(_In_ INT64 frameStartPos);
+ 	HRESULT WriteFrameToVideo(_In_ INT64 frameStartPos, _In_ INT64 frameDuration, _In_ DWORD streamIndex, _In_ ID3D11Texture2D *pAcquiredDesktopImage);
+ 
+ 	HRESULT WriteAudioSamplesToVideo(_In_ INT64 frameStartPos, _In_ INT64 frameDuration, _In_ DWORD streamIndex, _In_ const BYTE *pSrc, _In_ DWORD cbData);
 diff --git a/ScreenRecorderLibNative/RecordingManager.cpp b/ScreenRecorderLibNative/RecordingManager.cpp
 index 0f72681..b8f0269 100644
 --- a/ScreenRecorderLibNative/RecordingManager.cpp
