@@ -81,15 +81,16 @@ internal sealed class ReplayBuffer : IAsyncDisposable
         return _consumer;
     }
 
-    public TimeSpan Available => AvailableSince(TimeSpan.Zero);
+    public TimeSpan Available => AvailableWithin(TimeSpan.MaxValue);
 
-    public TimeSpan AvailableSince(TimeSpan cutoff)
+    // How much of the newest `length` of media can be saved.
+    public TimeSpan AvailableWithin(TimeSpan length)
     {
         lock (_gate)
         {
             var first = _entries.FirstOrDefault(entry => entry.Fragment.Keyframe.HasValue);
             return first is null ? TimeSpan.Zero : TimeSpan.FromTicks(Math.Clamp(
-                _entries.Last!.Value.Fragment.End - Math.Max(cutoff.Ticks, first.Fragment.Keyframe!.Value), 0, _timeLimit));
+                _entries.Last!.Value.Fragment.End - first.Fragment.Keyframe!.Value, 0, Math.Min(length.Ticks, _timeLimit)));
         }
     }
 
@@ -104,13 +105,14 @@ internal sealed class ReplayBuffer : IAsyncDisposable
         return path;
     }
 
-    // Hold the selected fragments while capture continues and any disk files age out of the rolling buffer.
-    public ExportSnapshot? CaptureExport(TimeSpan? cutoff = null)
+    // Hold the newest `length` of media (rounded back to a keyframe, so never shorter) while capture continues
+    // and any disk files age out of the rolling buffer.
+    public ExportSnapshot? CaptureExport(TimeSpan? length = null)
     {
         lock (_gate)
         {
             var end = _entries.Last?.Value.Fragment.End ?? 0;
-            var target = Math.Max(end - _timeLimit, cutoff?.Ticks ?? long.MinValue);
+            var target = end - Math.Min(length?.Ticks ?? _timeLimit, _timeLimit);
             var first = _entries.First;
             LinkedListNode<Entry>? selected = null;
             for (var node = first; node is not null; node = node.Next)

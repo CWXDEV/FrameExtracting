@@ -66,10 +66,13 @@ internal sealed partial class WindowsRecordingBackend
             {
                 lock (_gate)
                 {
-                    var now = Stopwatch.GetTimestamp();
-                    var ticks = _segments.Sum(segment => IsExpired(segment, now) ? 0
-                        : segment.Buffer.AvailableSince(Cutoff(segment, now)).Ticks);
-                    return TimeSpan.FromTicks(Math.Min(_replay.Duration.Ticks, ticks));
+                    var remaining = _replay.Duration;
+                    foreach (var segment in NewestFirst())
+                    {
+                        remaining -= segment.Buffer.AvailableWithin(remaining);
+                    }
+
+                    return _replay.Duration - remaining;
                 }
             }
         }
@@ -262,9 +265,8 @@ internal sealed partial class WindowsRecordingBackend
         public async Task<ReplaySaveResult> SaveAsync(string folder)
         {
             var timestamp = DateTime.Now;
-            var now = Stopwatch.GetTimestamp();
             var exports = new List<Export>();
-            var finalizing = new List<Segment>();
+            List<Segment> candidates;
             var paths = new List<string>();
             string? replayFolder = null;
             var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -277,32 +279,28 @@ internal sealed partial class WindowsRecordingBackend
                     throw new InvalidOperationException("Replay is stopping or a save is already in progress.");
                 }
 
-                foreach (var segment in _segments)
-                {
-                    if (IsExpired(segment, now))
-                    {
-                        continue;
-                    }
-
-                    if (segment.EndedAt.HasValue && !segment.Sealed.Task.IsCompleted)
-                    {
-                        finalizing.Add(segment);
-                    }
-                    else
-                    {
-                        AddExport(segment);
-                    }
-                }
-
+                candidates = NewestFirst().ToList();
                 _saving = finished;
             }
 
             try
             {
-                foreach (var segment in finalizing)
+                // Fill the selected length with recorded media, newest first, so window switch gaps and
+                // capture startup don't shorten the save.
+                var remaining = _replay.Duration;
+                foreach (var segment in candidates)
                 {
-                    await segment.Sealed.Task.ConfigureAwait(false);
-                    AddExport(segment);
+                    if (remaining <= TimeSpan.Zero)
+                    {
+                        break;
+                    }
+
+                    if (segment.EndedAt.HasValue)
+                    {
+                        await segment.Sealed.Task.ConfigureAwait(false);
+                    }
+
+                    remaining -= AddExport(segment, remaining);
                 }
 
                 if (exports.Count == 0)
@@ -361,13 +359,14 @@ internal sealed partial class WindowsRecordingBackend
                 }
             }
 
-            void AddExport(Segment segment)
+            TimeSpan AddExport(Segment segment, TimeSpan length)
             {
                 try
                 {
-                    if (segment.Buffer.CaptureExport(Cutoff(segment, now)) is { } snapshot)
+                    if (segment.Buffer.CaptureExport(length) is { } snapshot)
                     {
                         exports.Add(new Export(segment, snapshot));
+                        return TimeSpan.FromTicks(snapshot.Duration);
                     }
                 }
                 catch (Exception error)
@@ -375,6 +374,8 @@ internal sealed partial class WindowsRecordingBackend
                     failures++;
                     firstError ??= error;
                 }
+
+                return TimeSpan.Zero;
             }
         }
 
@@ -389,8 +390,22 @@ internal sealed partial class WindowsRecordingBackend
                 }
 
                 var now = Stopwatch.GetTimestamp();
-                expired = _segments.Where(segment => disposeAll || IsExpired(segment, now)
-                    || segment.EndedAt.HasValue && segment.Buffer.Available == TimeSpan.Zero).ToArray();
+                var newer = TimeSpan.Zero;
+                var list = new List<Segment>();
+                foreach (var segment in NewestFirst())
+                {
+                    var available = segment.Buffer.Available;
+                    // Newer segments already fill a save, or long gaps would pull in stale footage.
+                    if (disposeAll || segment.EndedAt is { } end && (newer >= _replay.Duration ||
+                        available == TimeSpan.Zero || Stopwatch.GetElapsedTime(end, now) >= 2 * _replay.Duration))
+                    {
+                        list.Add(segment);
+                    }
+
+                    newer += available;
+                }
+
+                expired = list.ToArray();
                 foreach (var segment in expired)
                 {
                     _segments.Remove(segment);
@@ -403,11 +418,7 @@ internal sealed partial class WindowsRecordingBackend
             }
         }
 
-        private TimeSpan Cutoff(Segment segment, long now) =>
-            Stopwatch.GetElapsedTime(segment.StartedAt, now) - _replay.Duration;
-
-        private bool IsExpired(Segment segment, long now) =>
-            segment.EndedAt is { } end && Stopwatch.GetElapsedTime(end, now) >= _replay.Duration;
+        private IEnumerable<Segment> NewestFirst() => _segments.OrderByDescending(segment => segment.StartedAt);
 
         private static bool IsAvailable(WindowsForegroundWindow.Target? target) =>
             target is null || WindowsForegroundWindow.IsAvailable(target.Value);
