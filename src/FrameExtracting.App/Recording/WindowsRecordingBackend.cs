@@ -32,7 +32,8 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
         foreach (var display in Recorder.GetDisplays())
         {
             var name = string.IsNullOrWhiteSpace(display.FriendlyName) ? display.DeviceName : display.FriendlyName;
-            sources.Add(new CaptureSource($"Display · {name}", CaptureSourceKind.Display, display.DeviceName));
+            var label = GetDisplayNumber(display.DeviceName) is { } number ? $"Display {number} · {name}" : $"Display · {name}";
+            sources.Add(new CaptureSource(label, CaptureSourceKind.Display, display.DeviceName));
         }
 
         foreach (var window in Recorder.GetWindows())
@@ -70,6 +71,15 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
         }
 
         return new CaptureSource("Desktop", CaptureSourceKind.ActiveWindow, GetMainDisplayName());
+    }
+
+    // Windows names displays \\.\DISPLAYn, where n is the number shown in Display settings.
+    private static int? GetDisplayNumber(string deviceName)
+    {
+        const string prefix = @"\\.\DISPLAY";
+        return deviceName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+            int.TryParse(deviceName.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+            ? number : null;
     }
 
     private static CaptureSource ToCaptureSource(RecordableWindow window) =>
