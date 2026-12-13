@@ -4,7 +4,7 @@ FrameExtracting is a native desktop screen recorder in development using C#, .NE
 
 ## Downloads and releases
 
-Download and extract the portable archive from [GitHub Releases](https://github.com/CWXDEV/FrameExtracting/releases). The Windows ZIP runs on Windows 11 x64 and requires the x64 Visual C++ Redistributable. The Linux tarball runs on x64 Linux with X11 or XWayland. On Ubuntu, the desktop preview uses `libx11-6`, `libice6`, `libsm6`, and `libfontconfig1`. Launch `FrameExtracting.App.exe` on Windows or `./FrameExtracting.App` on Linux from the extracted folder.
+Download and extract the portable archive from [GitHub Releases](https://github.com/CWXDEV/FrameExtracting/releases). The Windows ZIP runs on Windows 11 x64 and requires the x64 Visual C++ Redistributable. The Linux tarball runs on x64 Linux with X11 or XWayland. On Ubuntu, the desktop preview uses `libx11-6`, `libice6`, `libsm6`, and `libfontconfig1`. Launch `FrameExtracting.exe` on Windows or `./FrameExtracting` on Linux from the extracted folder.
 
 Push an annotated version tag such as `v0.1.0` to publish a release. The Desktop release workflow combines the tag message with commit history and GitHub-generated notes. It verifies both archives and their SHA-256 checksums before publishing. Tags such as `v0.1.0-rc.1` publish as prereleases. A manual [GitHub Actions](https://github.com/CWXDEV/FrameExtracting/actions/workflows/release.yml) run on a branch builds test archives. Run `gh workflow run release.yml --ref v0.1.0` to run the publishing workflow again for an existing tag.
 

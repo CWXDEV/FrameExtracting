@@ -67,7 +67,7 @@ jobs:
             [System.IO.Compression.ZipFile]::CreateFromDirectory($app, $archive, 'Optimal', $true)
             $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
             try {
-              foreach ($file in 'FrameExtracting.App.exe', 'coreclr.dll', 'ScreenRecorderLib.dll', 'licenses/ScreenRecorderLib.txt', 'frameextracting-package.txt') {
+              foreach ($file in 'FrameExtracting.exe', 'coreclr.dll', 'ScreenRecorderLib.dll', 'licenses/ScreenRecorderLib.txt', 'frameextracting-package.txt') {
                 $entry = $zip.GetEntry("FrameExtracting/$file")
                 if (-not $entry -or $entry.Length -eq 0) { throw "Windows archive is missing $file." }
               }
@@ -107,7 +107,7 @@ jobs:
               echo "The Linux app exited during the startup check (status $status)." >&2
               exit 1
             fi
-          ' _ "$extract_dir/FrameExtracting/FrameExtracting.App"
+          ' _ "$extract_dir/FrameExtracting/FrameExtracting"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.rid }}

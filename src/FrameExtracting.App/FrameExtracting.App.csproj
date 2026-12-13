@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <AssemblyName>FrameExtracting</AssemblyName>
+    <RootNamespace>FrameExtracting.App</RootNamespace>
     <TargetFramework>net11.0</TargetFramework>
     <VersionPrefix>0.0.0</VersionPrefix>
     <Nullable>enable</Nullable>

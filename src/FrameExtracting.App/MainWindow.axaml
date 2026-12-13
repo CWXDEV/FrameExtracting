@@ -3,7 +3,7 @@
         xmlns:recording="using:FrameExtracting.App.Recording"
         x:Class="FrameExtracting.App.MainWindow"
         Title="FrameExtracting"
-        Icon="avares://FrameExtracting.App/Assets/FrameExtracting.ico"
+        Icon="avares://FrameExtracting/Assets/FrameExtracting.ico"
         Width="1010"
         Height="780"
         MinWidth="460"

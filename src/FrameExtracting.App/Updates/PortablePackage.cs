@@ -11,7 +11,7 @@ internal sealed record PortablePackage(string Version, HashSet<string> Files)
 {
     internal const string Manifest = "frameextracting-package.txt";
     internal const string WorkPrefix = ".frameextracting-update-";
-    internal static string Executable => OperatingSystem.IsWindows() ? "FrameExtracting.App.exe" : "FrameExtracting.App";
+    internal static string Executable => OperatingSystem.IsWindows() ? "FrameExtracting.exe" : "FrameExtracting";
     internal static string Root => Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
     private static StringComparer Paths => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
@@ -31,7 +31,7 @@ internal sealed record PortablePackage(string Version, HashSet<string> Files)
                 throw new InvalidDataException($"Invalid portable package entry: {relative}");
         }
 
-        if (!files.Contains(Executable) || !files.Contains("FrameExtracting.App.dll") ||
+        if (!files.Contains(Executable) || !files.Contains("FrameExtracting.dll") ||
             !files.Contains(OperatingSystem.IsWindows() ? "coreclr.dll" : "libcoreclr.so"))
             throw new InvalidDataException("The portable package is missing required files.");
         return new(version!, files);
