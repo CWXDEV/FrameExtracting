@@ -26,6 +26,8 @@ internal sealed record CapturePreferences
     public int MicrophoneVolume { get; init; } = 100;
     public bool SeparateMicrophoneTrack { get; init; }
     public bool ShowIndicator { get; init; }
+    public bool ShowNotifications { get; init; } = true;
+    public bool NotificationSound { get; init; } = true;
     public int ReplaySeconds { get; init; } = 30;
     public bool UseDiskReplay { get; init; }
     public ReplayStorageKind? ReplayStorage { get; init; }

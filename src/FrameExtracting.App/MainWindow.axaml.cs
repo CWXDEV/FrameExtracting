@@ -52,6 +52,7 @@ public partial class MainWindow : Window
         WindowsCaptureControls.IsVisible = OperatingSystem.IsWindows() && backend is not null;
         CaptureIndicatorToggle.IsCheckedChanged += (_, _) => UpdateCaptureIndicator();
         Closed += (_, _) => _captureIndicator?.Close();
+        Closed += (_, _) => CloseNotificationOverlay();
         Closed += (_, _) => _restoreReplayTimer.Stop();
         SetOutputFolder(_outputFolder);
         SetReplayFolder(_replayFolder);
@@ -312,9 +313,7 @@ public partial class MainWindow : Window
 
             var path = await session.Completion;
             RecordingStatus.Text = $"Saved {path}";
-#if WINDOWS_CAPTURE
-            WindowsSavedNotification.Show("Recording saved", path);
-#endif
+            Notify("Recording saved", path, Path.GetDirectoryName(path));
         }
         catch (Exception error)
         {
@@ -476,9 +475,7 @@ public partial class MainWindow : Window
             var savedFolder = Path.GetDirectoryName(result.Paths[0]) ?? output;
             var details = result.Paths.Count == 1 ? result.Paths[0] : $"{result.Paths.Count} clips in {savedFolder}";
             var failures = result.FailedCount > 0 ? $" · {result.FailedCount} failed. {result.Error}" : "";
-#if WINDOWS_CAPTURE
-            WindowsSavedNotification.Show("Replay saved", details + failures, savedFolder);
-#endif
+            Notify("Replay saved", details + failures, savedFolder);
             if (ReferenceEquals(_replay, replay) && !_stoppingReplay)
             {
                 ReplayStatus.Text = $"Saved {details}{failures}";
@@ -497,7 +494,7 @@ public partial class MainWindow : Window
             {
                 if (cause is GpuReplayCache.LostException)
                 {
-                    WindowsSavedNotification.ShowMessage("Replay not saved", GpuReplayCache.LostMessage);
+                    Notify("Replay not saved", GpuReplayCache.LostMessage, kind: NotificationKind.Warning);
                     break;
                 }
             }
@@ -578,7 +575,7 @@ public partial class MainWindow : Window
             GpuReplayCache.FullNotice => ("Replay switched to RAM", "Not enough VRAM is free for the replay buffer."),
             _ => ("Replay switched to RAM", "VRAM storage is not available on this graphics card.")
         };
-        WindowsSavedNotification.ShowMessage(title, details);
+        Notify(title, details, kind: NotificationKind.Warning);
 #endif
     }
 

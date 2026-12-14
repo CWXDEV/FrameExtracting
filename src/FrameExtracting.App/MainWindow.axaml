@@ -438,12 +438,16 @@
               <StackPanel x:Name="WindowsCaptureControls" Spacing="8" IsVisible="False">
                 <Border Classes="capture-divider" Margin="0,0,0,8" />
                 <CheckBox x:Name="CaptureIndicatorToggle" Content="Show on-screen indicator" />
+                <CheckBox x:Name="ShowNotificationsToggle" Content="Show a notification when a clip is saved" IsChecked="True"
+                          ToolTip.Tip="A small card appears in the bottom-right corner. It stays out of your recordings." />
+                <CheckBox x:Name="NotificationSoundToggle" Content="Play a sound when a clip is saved" IsChecked="True" />
                 <CheckBox x:Name="StartWithWindowsToggle" Content="Start with Windows" />
                 <CheckBox x:Name="StartAsAdministratorToggle" Content="Start with administrator mode"
                           ToolTip.Tip="Ask for administrator approval the next time FrameExtracting opens." />
                 <WrapPanel ItemSpacing="8" LineSpacing="8" Margin="0,4,0,0">
                   <Button Classes="capture-button" Content="Add to Start menu" Click="AddToStartMenuClick" />
                   <Button Classes="capture-button" Content="Windows border settings" Click="OpenBorderSettings" />
+                  <Button Classes="capture-button" Content="Test notification" Click="TestNotificationClick" />
                 </WrapPanel>
                 <TextBlock x:Name="CaptureOptionsStatus" Classes="capture-status" IsVisible="False" />
               </StackPanel>

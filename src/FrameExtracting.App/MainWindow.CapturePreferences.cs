@@ -43,6 +43,8 @@ public partial class MainWindow
         UpdateMicrophoneVolumeLabel();
         SeparateMicrophoneTrack.IsChecked = preferences.SeparateMicrophoneTrack;
         CaptureIndicatorToggle.IsChecked = preferences.ShowIndicator;
+        ShowNotificationsToggle.IsChecked = preferences.ShowNotifications;
+        NotificationSoundToggle.IsChecked = preferences.NotificationSound;
         ReplaySeconds.Value = Math.Clamp(preferences.ReplaySeconds, 5, 1200);
         // Settings from before VRAM storage only have UseDiskReplay.
         ReplayStorage.SelectedIndex = (int)(preferences.ReplayStorage
@@ -98,6 +100,8 @@ public partial class MainWindow
             ScheduleCapturePreferencesSave();
         };
         CaptureIndicatorToggle.IsCheckedChanged += (_, _) => ScheduleCapturePreferencesSave();
+        ShowNotificationsToggle.IsCheckedChanged += (_, _) => ScheduleCapturePreferencesSave();
+        NotificationSoundToggle.IsCheckedChanged += (_, _) => ScheduleCapturePreferencesSave();
         SeparateReplayToggle.IsCheckedChanged += (_, _) => ScheduleCapturePreferencesSave();
         StartAsAdministratorToggle.IsCheckedChanged += (_, _) => SaveCapturePreferences();
         Closed += (_, _) => FlushCapturePreferences();
@@ -132,6 +136,8 @@ public partial class MainWindow
             MicrophoneVolume = SelectedMicrophoneVolume,
             SeparateMicrophoneTrack = SeparateMicrophoneTrack.IsChecked == true,
             ShowIndicator = CaptureIndicatorToggle.IsChecked == true,
+            ShowNotifications = ShowNotificationsToggle.IsChecked == true,
+            NotificationSound = NotificationSoundToggle.IsChecked == true,
             ReplaySeconds = (int)(ReplaySeconds.Value ?? 30),
             UseDiskReplay = SelectedReplayStorage == ReplayStorageKind.Disk,
             ReplayStorage = SelectedReplayStorage,

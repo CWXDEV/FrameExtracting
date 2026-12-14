@@ -14,13 +14,6 @@ internal static class Program
         if (GitHubUpdates.AssetName is not null && args is ["--apply-portable-update", var parent] && int.TryParse(parent, out var parentId))
             return PortableUpdater.ApplyAndRestart(parentId);
 
-#if WINDOWS_CAPTURE
-        if (WindowsSavedNotification.RegisterActivation())
-        {
-            return 0;
-        }
-#endif
-
         var stateDirectory = Path.GetDirectoryName(CapturePreferences.DefaultPath)!;
         var showExisting = !Array.Exists(args, arg => arg == WindowsStartup.LaunchArgument);
         string? startupStatus = null;
