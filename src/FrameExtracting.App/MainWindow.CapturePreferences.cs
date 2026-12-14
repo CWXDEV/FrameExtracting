@@ -68,7 +68,9 @@ public partial class MainWindow
         ("CaptureSettings", CaptureSettingsSectionToggle),
         ("Audio", AudioSectionToggle),
         ("Folders", FoldersSectionToggle),
-        ("Windows", WindowsSectionToggle)
+        ("Windows", WindowsSectionToggle),
+        ("Shortcuts", ShortcutsSectionToggle),
+        ("Updates", UpdatesSectionToggle)
     ];
 
     private void UpdateMicrophoneVolumeLabel() => MicrophoneVolumeLabel.Text = $"{SelectedMicrophoneVolume}%";

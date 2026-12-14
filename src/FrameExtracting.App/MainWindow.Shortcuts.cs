@@ -31,7 +31,10 @@ public partial class MainWindow
                 CancelShortcutCapture();
             }
         };
-        ShortcutsPanel.Collapsed += (_, _) => CancelShortcutCapture();
+        ShortcutsSectionToggle.IsCheckedChanged += (_, _) =>
+        {
+            if (ShortcutsSectionToggle.IsChecked == true) CancelShortcutCapture();
+        };
         ShortcutsPanel.IsVisible = true;
         try
         {

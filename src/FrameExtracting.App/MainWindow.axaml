@@ -32,12 +32,6 @@
     <SolidColorBrush x:Key="CaptureAmber" Color="#F0BE5E" />
     <FontFamily x:Key="CaptureDisplayFont">Segoe UI Variable Display, Segoe UI, sans-serif</FontFamily>
 
-    <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#1E2024" />
-    <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#26292E" />
-    <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#1A1C20" />
-    <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#30333A" />
-    <SolidColorBrush x:Key="ExpanderContentBackground" Color="#1E2024" />
-    <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#30333A" />
     <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#1E2024" />
     <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#454952" />
     <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="#1A1B1F" />
@@ -147,9 +141,6 @@
     </Style>
     <Style Selector="CheckBox">
       <Setter Property="MinHeight" Value="30" />
-    </Style>
-    <Style Selector="Expander">
-      <Setter Property="CornerRadius" Value="10" />
     </Style>
     <Style Selector="Button.capture-button">
       <Setter Property="Background" Value="{StaticResource CaptureRaised}" />
@@ -327,51 +318,78 @@
               </StackPanel>
             </Border>
 
-            <Expander x:Name="ShortcutsPanel" IsVisible="False" HorizontalAlignment="Stretch">
-              <Expander.Header>
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                  <Path Width="17" Height="14" Stretch="Uniform" Stroke="{StaticResource CaptureMuted}"
-                        StrokeThickness="1.7" StrokeLineCap="Round"
-                        Data="M 3,6 L 21,6 L 21,18 L 3,18 Z M 6,9 L 7,9 M 10,9 L 11,9 M 14,9 L 15,9 M 17,9 L 18,9 M 7,14 L 17,14" />
-                  <TextBlock Text="Keyboard shortcuts" FontWeight="SemiBold" />
-                </StackPanel>
-              </Expander.Header>
-              <StackPanel Spacing="12">
-                <StackPanel Spacing="6">
-                  <TextBlock Classes="capture-label" Text="Start or stop recording" />
-                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                    <Button x:Name="RecordingShortcut" Classes="capture-button" HorizontalAlignment="Stretch"
-                            Click="RecordRecordingShortcut" AutomationProperties.Name="Change recording shortcut" />
-                    <Button Grid.Column="1" Classes="capture-button" Content="Clear" Click="ClearRecordingShortcut"
-                            AutomationProperties.Name="Clear recording shortcut" />
+            <Border x:Name="ShortcutsPanel" Classes="capture-card" IsVisible="False">
+              <StackPanel Spacing="16">
+                <ToggleButton x:Name="ShortcutsSectionToggle" Classes="section-header"
+                              AutomationProperties.Name="Keyboard shortcuts section">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                      <Border Classes="capture-icon">
+                        <Path Width="17" Height="14" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
+                              StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Data="M 3,6 L 21,6 L 21,18 L 3,18 Z M 6,9 L 7,9 M 10,9 L 11,9 M 14,9 L 15,9 M 17,9 L 18,9 M 7,14 L 17,14" />
+                      </Border>
+                      <TextBlock Classes="capture-heading" Text="Keyboard shortcuts" />
+                    </StackPanel>
+                    <Path Grid.Column="1" Classes="section-chevron" Data="M 6,9 L 12,15 L 18,9" />
                   </Grid>
+                </ToggleButton>
+                <StackPanel Spacing="12" IsVisible="{Binding !#ShortcutsSectionToggle.IsChecked}">
+                  <StackPanel Spacing="6">
+                    <TextBlock Classes="capture-label" Text="Start or stop recording" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <Button x:Name="RecordingShortcut" Classes="capture-button" HorizontalAlignment="Stretch"
+                              Click="RecordRecordingShortcut" AutomationProperties.Name="Change recording shortcut" />
+                      <Button Grid.Column="1" Classes="capture-button" Content="Clear" Click="ClearRecordingShortcut"
+                              AutomationProperties.Name="Clear recording shortcut" />
+                    </Grid>
+                  </StackPanel>
+                  <StackPanel Spacing="6">
+                    <TextBlock Classes="capture-label" Text="Save replay" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <Button x:Name="ReplayShortcut" Classes="capture-button" HorizontalAlignment="Stretch"
+                              Click="RecordReplayShortcut" AutomationProperties.Name="Change save replay shortcut" />
+                      <Button Grid.Column="1" Classes="capture-button" Content="Clear" Click="ClearReplayShortcut"
+                              AutomationProperties.Name="Clear save replay shortcut" />
+                    </Grid>
+                  </StackPanel>
+                  <TextBlock x:Name="ShortcutStatus" Classes="capture-status" />
                 </StackPanel>
-                <StackPanel Spacing="6">
-                  <TextBlock Classes="capture-label" Text="Save replay" />
-                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                    <Button x:Name="ReplayShortcut" Classes="capture-button" HorizontalAlignment="Stretch"
-                            Click="RecordReplayShortcut" AutomationProperties.Name="Change save replay shortcut" />
-                    <Button Grid.Column="1" Classes="capture-button" Content="Clear" Click="ClearReplayShortcut"
-                            AutomationProperties.Name="Clear save replay shortcut" />
+              </StackPanel>
+            </Border>
+
+            <Border x:Name="UpdatesPanel" Classes="capture-card" IsVisible="False">
+              <StackPanel Spacing="16">
+                <ToggleButton x:Name="UpdatesSectionToggle" Classes="section-header"
+                              AutomationProperties.Name="Software updates section">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                      <Border Classes="capture-icon">
+                        <Path Width="16" Height="16" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
+                              StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Data="M 12,3 L 12,15 M 7,10 L 12,15 L 17,10 M 4,17 L 4,21 L 20,21 L 20,17" />
+                      </Border>
+                      <TextBlock Classes="capture-heading" Text="Software updates" />
+                    </StackPanel>
+                    <Path Grid.Column="1" Classes="section-chevron" Data="M 6,9 L 12,15 L 18,9" />
                   </Grid>
+                </ToggleButton>
+                <StackPanel Spacing="12" IsVisible="{Binding !#UpdatesSectionToggle.IsChecked}">
+                  <TextBlock x:Name="UpdateVersion" Classes="capture-status" />
+                  <Button x:Name="CheckUpdateButton" Classes="capture-button" Content="Check for updates" Click="CheckUpdateClick" />
+                  <CheckBox x:Name="CheckForUpdatesOnStartupBox" Content="Check for updates on startup" />
+                  <TextBlock x:Name="UpdateMessage" Classes="capture-status" IsVisible="False" />
+                  <WrapPanel x:Name="UpdateActions" IsVisible="False" ItemSpacing="8" LineSpacing="8">
+                    <Button x:Name="InstallUpdateButton" Classes="capture-button" Content="Update and restart" Click="InstallUpdateClick"
+                            ToolTip.Tip="Restarting clears the current replay buffer." />
+                    <Button x:Name="DownloadUpdateButton" Classes="capture-button" Content="Download update" Click="DownloadUpdateClick" />
+                    <Button Classes="capture-button" Content="Release notes" Click="OpenUpdateNotesClick" />
+                  </WrapPanel>
                 </StackPanel>
-                <TextBlock x:Name="ShortcutStatus" Classes="capture-status" />
               </StackPanel>
-            </Expander>
-            <Expander x:Name="UpdatesPanel" Header="Software updates" IsVisible="False" HorizontalAlignment="Stretch">
-              <StackPanel Spacing="12">
-                <TextBlock x:Name="UpdateVersion" Classes="capture-status" />
-                <Button x:Name="CheckUpdateButton" Classes="capture-button" Content="Check for updates" Click="CheckUpdateClick" />
-                <CheckBox x:Name="CheckForUpdatesOnStartupBox" Content="Check for updates on startup" />
-                <TextBlock x:Name="UpdateMessage" Classes="capture-status" IsVisible="False" />
-                <WrapPanel x:Name="UpdateActions" IsVisible="False" ItemSpacing="8" LineSpacing="8">
-                  <Button x:Name="InstallUpdateButton" Classes="capture-button" Content="Update and restart" Click="InstallUpdateClick"
-                          ToolTip.Tip="Restarting clears the current replay buffer." />
-                  <Button x:Name="DownloadUpdateButton" Classes="capture-button" Content="Download update" Click="DownloadUpdateClick" />
-                  <Button Classes="capture-button" Content="Release notes" Click="OpenUpdateNotesClick" />
-                </WrapPanel>
-              </StackPanel>
-            </Expander>
+            </Border>
           </StackPanel>
 
           <StackPanel Grid.Column="1" x:Name="CaptureSettingsColumn" Spacing="16" VerticalAlignment="Top">

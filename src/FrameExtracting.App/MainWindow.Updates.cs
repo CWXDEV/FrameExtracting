@@ -40,7 +40,8 @@ public partial class MainWindow
         if (updateStatus is not null)
         {
             ShowUpdateMessage(updateStatus);
-            UpdatesPanel.IsExpanded = true;
+            // Posted so it runs after the saved collapsed sections are restored.
+            Dispatcher.UIThread.Post(() => UpdatesSectionToggle.IsChecked = false);
         }
         else if (checkOnStartup)
         {
@@ -83,7 +84,7 @@ public partial class MainWindow
                 : latest is null ? "No stable release has been published yet." : "You’re up to date.");
             if (_trayIcon is not null)
                 _trayIcon.ToolTipText = _availableUpdate is { } available ? $"FrameExtracting · Version {available.Version} available" : "FrameExtracting";
-            if (_availableUpdate is not null) UpdatesPanel.IsExpanded = true;
+            if (_availableUpdate is not null) UpdatesSectionToggle.IsChecked = false;
         }
         catch (OperationCanceledException) when (operation.IsCancellationRequested) { }
         catch (Exception error) when (IsUpdateError(error)) { ShowUpdateMessage("Could not check for updates. " + error.Message); }
