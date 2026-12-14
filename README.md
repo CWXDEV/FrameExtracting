@@ -65,7 +65,7 @@ Shortcuts fire when you release a key in the combination, even if you were alrea
 
 1. Select a capture source, video codec, frame rate, and audio options.
 2. Set the replay duration, up to 1,200 seconds (20 minutes). Choose **RAM** or **Disk**. In Capture settings, **Replay cache folder (Disk mode)** stores temporary replay data and **Output folder** stores finished videos.
-3. Select **Enable replay**. The window shows how much footage is available. **Save replay** exports the latest complete fragments without stopping the buffer or re-encoding. Replay automatically re-enables on the next launch if it was enabled when the app closed.
+3. Select **Enable replay**. **Save replay** exports the latest complete fragments without stopping the buffer or re-encoding. Replay automatically re-enables on the next launch if it was enabled when the app closed.
 
 For **Follow active window**, turn on **Separate replay by window** to keep each window visit at its own source resolution. The replay duration applies across all windows together. One save exports each visit in that range as its own MP4. Brief focus changes are ignored, and footage from compatible encoder restarts stays in the same clip. Saving keeps the rolling history available until it ages out. Encoder restarts can leave a short gap.
 

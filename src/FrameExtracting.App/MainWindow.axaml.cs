@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     private bool _savingReplay;
     private long? _lastReplayShortcutSave;
     private readonly HashSet<string> _notifiedStorageNotices = [];
+    private string _shownStorageNotice = "";
     private bool _closing;
     private bool _pickingFolder;
     private bool _compactLayout;
@@ -377,7 +378,7 @@ public partial class MainWindow : Window
         {
             _restoreReplayTimer.Stop();
             RememberReplayEnabled(false);
-            ReplayStatus.Text = "Replay off";
+            ReplayStatus.Text = "";
             UpdateControls();
             return;
         }
@@ -414,7 +415,7 @@ public partial class MainWindow : Window
             UpdateControls();
             _replayTimer.Start();
             await replay.Completion;
-            ReplayStatus.Text = _recordingRequested && !_closing ? "Replay paused during recording" : "Replay off";
+            ReplayStatus.Text = _recordingRequested && !_closing ? "Replay paused during recording" : "";
         }
         catch (Exception error)
         {
@@ -434,7 +435,6 @@ public partial class MainWindow : Window
             _replayTimer.Stop();
             _replay = null;
             _stoppingReplay = false;
-            ReplayAvailable.Text = "";
             ReleaseReplayMemory();
             UpdateControls();
             if (_closing && !_recordingRequested)
@@ -527,7 +527,6 @@ public partial class MainWindow : Window
 
         _stoppingReplay = true;
         _replayTimer.Stop();
-        ReplayAvailable.Text = "";
         ReplayStatus.Text = _recordingRequested ? "Pausing replay…" : "Stopping replay…";
         UpdateControls();
         replay.Stop();
@@ -541,12 +540,13 @@ public partial class MainWindow : Window
         }
 
         var available = replay.Available;
-        ReplayAvailable.Text = $"{available.TotalSeconds:0.0} s available";
         UpdateSaveReplayButton(available);
+        // Once replay runs, the status line shows only a storage notice, and hides when there is none.
         if (ReplayStatus.Text == "Enabling replay…" && available > TimeSpan.Zero ||
-            ReplayStatus.Text?.StartsWith("Replay enabled", StringComparison.Ordinal) == true)
+            ReplayStatus.Text == _shownStorageNotice)
         {
-            ReplayStatus.Text = replay.StorageNotice is { } notice ? $"Replay enabled · {notice}" : "Replay enabled";
+            _shownStorageNotice = replay.StorageNotice ?? "";
+            ReplayStatus.Text = _shownStorageNotice;
         }
 
         NotifyStorageNotice(replay.StorageNotice);

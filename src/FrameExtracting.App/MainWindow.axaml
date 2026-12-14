@@ -261,11 +261,8 @@
                           HorizontalAlignment="Stretch" Content="Save replay" Click="SaveReplay" IsEnabled="False" />
                 </Grid>
 
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                  <TextBlock x:Name="ReplayStatus" Classes="capture-status" Text="Replay off" />
-                  <TextBlock Grid.Column="1" x:Name="ReplayAvailable" Classes="capture-label"
-                             Foreground="{StaticResource CaptureAccent}" VerticalAlignment="Top" />
-                </Grid>
+                <TextBlock x:Name="ReplayStatus" Classes="capture-status"
+                           IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               </StackPanel>
             </Border>
 
