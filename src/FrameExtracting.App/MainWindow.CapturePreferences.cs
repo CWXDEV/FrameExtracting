@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
 using FrameExtracting.App.Recording;
 
@@ -52,7 +53,20 @@ public partial class MainWindow
             ?? (preferences.UseDiskReplay ? ReplayStorageKind.Disk : ReplayStorageKind.Memory));
         SeparateReplayToggle.IsChecked = preferences.SeparateReplayByWindow;
         StartAsAdministratorToggle.IsChecked = preferences.StartAsAdministrator;
+        foreach (var (name, toggle) in SectionToggles)
+        {
+            toggle.IsChecked = preferences.CollapsedSections?.Contains(name) == true;
+        }
     }
+
+    // Keys are stored in the settings file, so keep them stable when headings change.
+    private (string Name, ToggleButton Toggle)[] SectionToggles =>
+    [
+        ("Recording", RecordingSectionToggle),
+        ("Replay", ReplaySectionToggle),
+        ("Notifications", NotificationsSectionToggle),
+        ("CaptureSettings", CaptureSettingsSectionToggle)
+    ];
 
     private void UpdateMicrophoneVolumeLabel() => MicrophoneVolumeLabel.Text = $"{SelectedMicrophoneVolume}%";
 
@@ -106,6 +120,10 @@ public partial class MainWindow
         NotificationPositionPicker.SelectionChanged += (_, _) => ScheduleCapturePreferencesSave();
         SeparateReplayToggle.IsCheckedChanged += (_, _) => ScheduleCapturePreferencesSave();
         StartAsAdministratorToggle.IsCheckedChanged += (_, _) => SaveCapturePreferences();
+        foreach (var (_, toggle) in SectionToggles)
+        {
+            toggle.IsCheckedChanged += (_, _) => ScheduleCapturePreferencesSave();
+        }
         Closed += (_, _) => FlushCapturePreferences();
     }
 
@@ -149,7 +167,8 @@ public partial class MainWindow
             StartAsAdministrator = StartAsAdministratorToggle.IsChecked == true,
             CheckForUpdatesOnStartup = CheckForUpdatesOnStartupBox.IsChecked == true,
             OutputFolder = _outputFolder,
-            ReplayFolder = _replayFolder
+            ReplayFolder = _replayFolder,
+            CollapsedSections = [.. SectionToggles.Where(section => section.Toggle.IsChecked == true).Select(section => section.Name)]
         };
 
         var saved = preferences.TrySave(_capturePreferencesPath);

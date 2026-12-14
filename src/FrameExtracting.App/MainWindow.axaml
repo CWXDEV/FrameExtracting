@@ -80,6 +80,34 @@
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
+    <!-- A card's header row; checked means the card is collapsed. -->
+    <Style Selector="ToggleButton.section-header">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Background="Transparent" Content="{TemplateBinding Content}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" />
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Path.section-chevron">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="Stretch" Value="Uniform" />
+      <Setter Property="Stroke" Value="{StaticResource CaptureMuted}" />
+      <Setter Property="StrokeThickness" Value="1.8" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="StrokeJoin" Value="Round" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ToggleButton.section-header:checked Path.section-chevron">
+      <Setter Property="RenderTransform" Value="rotate(-90deg)" />
+    </Style>
+    <Style Selector="ToggleButton.section-header:pointerover Path.section-chevron">
+      <Setter Property="Stroke" Value="{StaticResource CaptureAccent}" />
+    </Style>
     <Style Selector="TextBlock.capture-label">
       <Setter Property="Foreground" Value="{StaticResource CaptureMuted}" />
       <Setter Property="FontSize" Value="12" />
@@ -186,99 +214,120 @@
           <StackPanel Spacing="16">
             <Border Classes="capture-card">
               <StackPanel Spacing="16">
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                  <Border Classes="capture-icon live">
-                    <Ellipse Width="11" Height="11" HorizontalAlignment="Center" VerticalAlignment="Center"
-                             Fill="{StaticResource CaptureRed}" />
-                  </Border>
-                  <TextBlock Classes="capture-heading" Text="Recording" />
+                <ToggleButton x:Name="RecordingSectionToggle" Classes="section-header"
+                              AutomationProperties.Name="Recording section">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                      <Border Classes="capture-icon live">
+                        <Ellipse Width="11" Height="11" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                 Fill="{StaticResource CaptureRed}" />
+                      </Border>
+                      <TextBlock Classes="capture-heading" Text="Recording" />
+                    </StackPanel>
+                    <Path Grid.Column="1" Classes="section-chevron" Data="M 6,9 L 12,15 L 18,9" />
+                  </Grid>
+                </ToggleButton>
+                <StackPanel Spacing="16" IsVisible="{Binding !#RecordingSectionToggle.IsChecked}">
+                  <Button x:Name="RecordingButton" Classes="capture-button record-action"
+                          Content="Start recording" Click="ToggleRecording" />
+                  <TextBlock x:Name="RecordingStatus" Classes="capture-status" />
                 </StackPanel>
-
-                <Button x:Name="RecordingButton" Classes="capture-button record-action"
-                        Content="Start recording" Click="ToggleRecording" />
-                <TextBlock x:Name="RecordingStatus" Classes="capture-status" />
               </StackPanel>
             </Border>
 
             <Border Classes="capture-card">
               <StackPanel Spacing="16">
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                  <Border Classes="capture-icon">
-                    <Path Width="17" Height="17" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
-                          StrokeThickness="1.75" StrokeLineCap="Round" StrokeJoin="Round"
-                          HorizontalAlignment="Center" VerticalAlignment="Center"
-                          Data="M 3,6 L 3,11 L 8,11 M 3,11 A 8,8 0 1 1 6,18 M 12,7 L 12,12 L 15,14" />
-                  </Border>
-                  <TextBlock Classes="capture-heading" Text="Instant replay" />
+                <ToggleButton x:Name="ReplaySectionToggle" Classes="section-header"
+                              AutomationProperties.Name="Instant replay section">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                      <Border Classes="capture-icon">
+                        <Path Width="17" Height="17" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
+                              StrokeThickness="1.75" StrokeLineCap="Round" StrokeJoin="Round"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Data="M 3,6 L 3,11 L 8,11 M 3,11 A 8,8 0 1 1 6,18 M 12,7 L 12,12 L 15,14" />
+                      </Border>
+                      <TextBlock Classes="capture-heading" Text="Instant replay" />
+                    </StackPanel>
+                    <Path Grid.Column="1" Classes="section-chevron" Data="M 6,9 L 12,15 L 18,9" />
+                  </Grid>
+                </ToggleButton>
+                <StackPanel Spacing="16" IsVisible="{Binding !#ReplaySectionToggle.IsChecked}">
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <StackPanel Spacing="6">
+                      <TextBlock Classes="capture-label" Text="Duration (seconds)" />
+                      <NumericUpDown x:Name="ReplaySeconds" Minimum="5" Maximum="1200" Value="30"
+                                     FormatString="0" AutomationProperties.Name="Replay seconds" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="6">
+                      <TextBlock Classes="capture-label" Text="Storage" />
+                      <ComboBox x:Name="ReplayStorage" SelectedIndex="0" AutomationProperties.Name="Replay storage">
+                        <ComboBoxItem Content="RAM" />
+                        <ComboBoxItem Content="Disk" />
+                        <ComboBoxItem Content="VRAM (experimental)"
+                                      ToolTip.Tip="Keeps the replay in graphics card memory. Falls back to RAM when VRAM is short." />
+                      </ComboBox>
+                    </StackPanel>
+                  </Grid>
+
+                  <TextBlock x:Name="VramReplayWarning" Classes="capture-status capture-warning" IsVisible="False"
+                             Text="Experimental. Uses graphics memory that games may need, which can cause stutter. If VRAM runs out, replay switches to RAM. If the graphics driver crashes or resets, the buffered replay is lost." />
+
+                  <CheckBox x:Name="SeparateReplayToggle" Content="Separate replay by window"
+                            ToolTip.Tip="With Follow active window, each window keeps its own resolution." />
+
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                    <Button x:Name="ReplayButton" Classes="capture-button" HorizontalAlignment="Stretch"
+                            Content="Enable replay" Click="ToggleReplay" />
+                    <Button Grid.Column="1" x:Name="SaveReplayButton" Classes="capture-button replay-action"
+                            HorizontalAlignment="Stretch" Content="Save replay" Click="SaveReplay" IsEnabled="False" />
+                  </Grid>
+
+                  <TextBlock x:Name="ReplayStatus" Classes="capture-status"
+                             IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
-
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                  <StackPanel Spacing="6">
-                    <TextBlock Classes="capture-label" Text="Duration (seconds)" />
-                    <NumericUpDown x:Name="ReplaySeconds" Minimum="5" Maximum="1200" Value="30"
-                                   FormatString="0" AutomationProperties.Name="Replay seconds" />
-                  </StackPanel>
-                  <StackPanel Grid.Column="1" Spacing="6">
-                    <TextBlock Classes="capture-label" Text="Storage" />
-                    <ComboBox x:Name="ReplayStorage" SelectedIndex="0" AutomationProperties.Name="Replay storage">
-                      <ComboBoxItem Content="RAM" />
-                      <ComboBoxItem Content="Disk" />
-                      <ComboBoxItem Content="VRAM (experimental)"
-                                    ToolTip.Tip="Keeps the replay in graphics card memory. Falls back to RAM when VRAM is short." />
-                    </ComboBox>
-                  </StackPanel>
-                </Grid>
-
-                <TextBlock x:Name="VramReplayWarning" Classes="capture-status capture-warning" IsVisible="False"
-                           Text="Experimental. Uses graphics memory that games may need, which can cause stutter. If VRAM runs out, replay switches to RAM. If the graphics driver crashes or resets, the buffered replay is lost." />
-
-                <CheckBox x:Name="SeparateReplayToggle" Content="Separate replay by window"
-                          ToolTip.Tip="With Follow active window, each window keeps its own resolution." />
-
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-                  <Button x:Name="ReplayButton" Classes="capture-button" HorizontalAlignment="Stretch"
-                          Content="Enable replay" Click="ToggleReplay" />
-                  <Button Grid.Column="1" x:Name="SaveReplayButton" Classes="capture-button replay-action"
-                          HorizontalAlignment="Stretch" Content="Save replay" Click="SaveReplay" IsEnabled="False" />
-                </Grid>
-
-                <TextBlock x:Name="ReplayStatus" Classes="capture-status"
-                           IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               </StackPanel>
             </Border>
 
             <Border Classes="capture-card">
               <StackPanel Spacing="16">
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                  <Border Classes="capture-icon">
-                    <Path Width="16" Height="17" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
-                          StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
-                          HorizontalAlignment="Center" VerticalAlignment="Center"
-                          Data="M 6,16 L 6,10 A 6,6 0 0 1 18,10 L 18,16 L 20,18 L 4,18 Z M 10,21 L 14,21" />
-                  </Border>
-                  <TextBlock Classes="capture-heading" Text="Notifications" />
-                </StackPanel>
-
-                <StackPanel Spacing="4">
-                  <CheckBox x:Name="ShowNotificationsToggle" Content="Show a notification when a clip is saved" IsChecked="True"
-                            ToolTip.Tip="A small card appears on screen. It stays out of your recordings and never takes focus." />
-                  <CheckBox x:Name="NotificationSoundToggle" Content="Play a sound when a clip is saved" IsChecked="True" />
-                </StackPanel>
-
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                  <StackPanel Spacing="6">
-                    <TextBlock Classes="capture-label" Text="Position on screen" />
-                    <ComboBox x:Name="NotificationPositionPicker" SelectedIndex="0"
-                              AutomationProperties.Name="Notification position on screen">
-                      <ComboBoxItem Content="Bottom right" />
-                      <ComboBoxItem Content="Top right" />
-                      <ComboBoxItem Content="Bottom left" />
-                      <ComboBoxItem Content="Top left" />
-                    </ComboBox>
+                <ToggleButton x:Name="NotificationsSectionToggle" Classes="section-header"
+                              AutomationProperties.Name="Notifications section">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                      <Border Classes="capture-icon">
+                        <Path Width="16" Height="17" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
+                              StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Data="M 6,16 L 6,10 A 6,6 0 0 1 18,10 L 18,16 L 20,18 L 4,18 Z M 10,21 L 14,21" />
+                      </Border>
+                      <TextBlock Classes="capture-heading" Text="Notifications" />
+                    </StackPanel>
+                    <Path Grid.Column="1" Classes="section-chevron" Data="M 6,9 L 12,15 L 18,9" />
+                  </Grid>
+                </ToggleButton>
+                <StackPanel Spacing="16" IsVisible="{Binding !#NotificationsSectionToggle.IsChecked}">
+                  <StackPanel Spacing="4">
+                    <CheckBox x:Name="ShowNotificationsToggle" Content="Show a notification when a clip is saved" IsChecked="True"
+                              ToolTip.Tip="A small card appears on screen. It stays out of your recordings and never takes focus." />
+                    <CheckBox x:Name="NotificationSoundToggle" Content="Play a sound when a clip is saved" IsChecked="True" />
                   </StackPanel>
-                  <Button Grid.Column="1" Classes="capture-button" VerticalAlignment="Bottom"
-                          Content="Test notification" Click="TestNotificationClick" />
-                </Grid>
+
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <StackPanel Spacing="6">
+                      <TextBlock Classes="capture-label" Text="Position on screen" />
+                      <ComboBox x:Name="NotificationPositionPicker" SelectedIndex="0"
+                                AutomationProperties.Name="Notification position on screen">
+                        <ComboBoxItem Content="Bottom right" />
+                        <ComboBoxItem Content="Top right" />
+                        <ComboBoxItem Content="Bottom left" />
+                        <ComboBoxItem Content="Top left" />
+                      </ComboBox>
+                    </StackPanel>
+                    <Button Grid.Column="1" Classes="capture-button" VerticalAlignment="Bottom"
+                            Content="Test notification" Click="TestNotificationClick" />
+                  </Grid>
+                </StackPanel>
               </StackPanel>
             </Border>
 
@@ -331,134 +380,141 @@
 
           <Border Grid.Column="1" x:Name="CaptureSettingsCard" Classes="capture-card" VerticalAlignment="Top">
             <StackPanel Spacing="16">
-              <StackPanel Orientation="Horizontal" Spacing="10">
-                <Border Classes="capture-icon">
-                  <Path Width="16" Height="16" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
-                        StrokeThickness="1.7" StrokeLineCap="Round"
-                        HorizontalAlignment="Center" VerticalAlignment="Center"
-                        Data="M 3,5 L 21,5 M 8,2 L 8,8 M 3,12 L 21,12 M 15,9 L 15,15 M 3,19 L 21,19 M 10,16 L 10,22" />
-                </Border>
-                <TextBlock Classes="capture-heading" Text="Capture settings" />
-              </StackPanel>
-
-              <StackPanel Spacing="6">
-                <TextBlock Classes="capture-label" Text="Recording source" />
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                  <ComboBox x:Name="SourcePicker" MaxDropDownHeight="380" AutomationProperties.Name="Recording source">
-                    <ComboBox.ItemTemplate>
-                      <DataTemplate x:DataType="recording:CaptureSource">
-                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                      </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                  </ComboBox>
-                  <Button Grid.Column="1" x:Name="RefreshSourcesButton" Classes="capture-button icon-action"
-                          Click="RefreshSources" AutomationProperties.Name="Refresh capture sources" ToolTip.Tip="Refresh sources">
-                    <Path Width="16" Height="16" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
-                          StrokeThickness="1.65" StrokeLineCap="Round" StrokeJoin="Round"
-                          Data="M 20,9 A 8,8 0 1 0 20,15 M 20,4 L 20,9 L 15,9" />
-                  </Button>
+              <ToggleButton x:Name="CaptureSettingsSectionToggle" Classes="section-header"
+                            AutomationProperties.Name="Capture settings section">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Border Classes="capture-icon">
+                      <Path Width="16" Height="16" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
+                            StrokeThickness="1.7" StrokeLineCap="Round"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Data="M 3,5 L 21,5 M 8,2 L 8,8 M 3,12 L 21,12 M 15,9 L 15,15 M 3,19 L 21,19 M 10,16 L 10,22" />
+                    </Border>
+                    <TextBlock Classes="capture-heading" Text="Capture settings" />
+                  </StackPanel>
+                  <Path Grid.Column="1" Classes="section-chevron" Data="M 6,9 L 12,15 L 18,9" />
                 </Grid>
-              </StackPanel>
-
-              <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12">
+              </ToggleButton>
+              <StackPanel Spacing="16" IsVisible="{Binding !#CaptureSettingsSectionToggle.IsChecked}">
                 <StackPanel Spacing="6">
-                  <TextBlock Classes="capture-label" Text="Video codec" />
-                  <ComboBox x:Name="VideoCodecPicker" AutomationProperties.Name="Video codec"
-                            ToolTip.Tip="Used for manual recordings and instant replay." />
+                  <TextBlock Classes="capture-label" Text="Recording source" />
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <ComboBox x:Name="SourcePicker" MaxDropDownHeight="380" AutomationProperties.Name="Recording source">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="recording:CaptureSource">
+                          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <Button Grid.Column="1" x:Name="RefreshSourcesButton" Classes="capture-button icon-action"
+                            Click="RefreshSources" AutomationProperties.Name="Refresh capture sources" ToolTip.Tip="Refresh sources">
+                      <Path Width="16" Height="16" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
+                            StrokeThickness="1.65" StrokeLineCap="Round" StrokeJoin="Round"
+                            Data="M 20,9 A 8,8 0 1 0 20,15 M 20,4 L 20,9 L 15,9" />
+                    </Button>
+                  </Grid>
                 </StackPanel>
-                <StackPanel Grid.Column="1" Spacing="6">
-                  <TextBlock Classes="capture-label" Text="Resolution" />
-                  <ComboBox x:Name="CaptureResolutionPicker" SelectedIndex="0" AutomationProperties.Name="Capture resolution">
-                    <ComboBoxItem Content="1080p" />
-                    <ComboBoxItem Content="Source resolution" />
-                  </ComboBox>
-                </StackPanel>
-                <StackPanel Grid.Row="1" Spacing="6">
-                  <TextBlock Classes="capture-label" Text="Frame rate" />
-                  <ComboBox x:Name="FrameRate" SelectedIndex="0" AutomationProperties.Name="Recording frame rate">
-                    <ComboBoxItem Content="60 fps" />
-                    <ComboBoxItem Content="30 fps" />
-                  </ComboBox>
-                </StackPanel>
-                <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6">
-                  <TextBlock Classes="capture-label" Text="Video bitrate (Mb/s)" />
-                  <NumericUpDown x:Name="VideoBitrate" Minimum="1" Maximum="200" Value="12" Increment="1"
-                                 FormatString="0" AutomationProperties.Name="Video bitrate in megabits per second" />
-                </StackPanel>
-              </Grid>
 
-              <Border Classes="capture-divider" />
-
-              <StackPanel Spacing="6">
-                <TextBlock Classes="capture-label" Text="Audio" />
-                <StackPanel Orientation="Horizontal" Spacing="20">
-                  <CheckBox x:Name="DesktopAudio" Content="Desktop audio" IsChecked="True" />
-                  <CheckBox x:Name="Microphone" Content="Microphone" />
-                </StackPanel>
-                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                  <TextBlock Classes="capture-label" Text="Microphone volume" VerticalAlignment="Center" />
-                  <Slider Grid.Column="1" x:Name="MicrophoneVolume" Minimum="0" Maximum="200" Value="100"
-                          SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True"
-                          AutomationProperties.Name="Microphone volume in percent" />
-                  <TextBlock Grid.Column="2" x:Name="MicrophoneVolumeLabel" Classes="capture-label" Text="100%"
-                             MinWidth="40" TextAlignment="Right" VerticalAlignment="Center" />
+                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12">
+                  <StackPanel Spacing="6">
+                    <TextBlock Classes="capture-label" Text="Video codec" />
+                    <ComboBox x:Name="VideoCodecPicker" AutomationProperties.Name="Video codec"
+                              ToolTip.Tip="Used for manual recordings and instant replay." />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="6">
+                    <TextBlock Classes="capture-label" Text="Resolution" />
+                    <ComboBox x:Name="CaptureResolutionPicker" SelectedIndex="0" AutomationProperties.Name="Capture resolution">
+                      <ComboBoxItem Content="1080p" />
+                      <ComboBoxItem Content="Source resolution" />
+                    </ComboBox>
+                  </StackPanel>
+                  <StackPanel Grid.Row="1" Spacing="6">
+                    <TextBlock Classes="capture-label" Text="Frame rate" />
+                    <ComboBox x:Name="FrameRate" SelectedIndex="0" AutomationProperties.Name="Recording frame rate">
+                      <ComboBoxItem Content="60 fps" />
+                      <ComboBoxItem Content="30 fps" />
+                    </ComboBox>
+                  </StackPanel>
+                  <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6">
+                    <TextBlock Classes="capture-label" Text="Video bitrate (Mb/s)" />
+                    <NumericUpDown x:Name="VideoBitrate" Minimum="1" Maximum="200" Value="12" Increment="1"
+                                   FormatString="0" AutomationProperties.Name="Video bitrate in megabits per second" />
+                  </StackPanel>
                 </Grid>
-                <CheckBox x:Name="SeparateMicrophoneTrack" Content="Microphone on its own audio track"
-                          ToolTip.Tip="Desktop audio and the microphone are saved as two audio tracks instead of one mix." />
-              </StackPanel>
 
-              <Border Classes="capture-divider" />
+                <Border Classes="capture-divider" />
 
-              <StackPanel Spacing="6">
-                <TextBlock Classes="capture-label" Text="Output folder" />
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                  <Border Classes="capture-path">
-                    <TextBlock x:Name="OutputFolderLabel" Classes="capture-label" TextTrimming="CharacterEllipsis"
-                               VerticalAlignment="Center" />
-                  </Border>
-                  <Button Grid.Column="1" x:Name="FolderButton" Classes="capture-button" Click="ChooseOutputFolder"
-                          AutomationProperties.Name="Choose output folder">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                      <Path Width="15" Height="13" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
-                            StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
-                            VerticalAlignment="Center" Data="M 2,7 L 2,19 L 22,19 L 22,8 L 11,8 L 8,5 L 2,5 Z" />
-                      <TextBlock Text="Browse" />
-                    </StackPanel>
-                  </Button>
-                </Grid>
-              </StackPanel>
+                <StackPanel Spacing="6">
+                  <TextBlock Classes="capture-label" Text="Audio" />
+                  <StackPanel Orientation="Horizontal" Spacing="20">
+                    <CheckBox x:Name="DesktopAudio" Content="Desktop audio" IsChecked="True" />
+                    <CheckBox x:Name="Microphone" Content="Microphone" />
+                  </StackPanel>
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <TextBlock Classes="capture-label" Text="Microphone volume" VerticalAlignment="Center" />
+                    <Slider Grid.Column="1" x:Name="MicrophoneVolume" Minimum="0" Maximum="200" Value="100"
+                            SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True"
+                            AutomationProperties.Name="Microphone volume in percent" />
+                    <TextBlock Grid.Column="2" x:Name="MicrophoneVolumeLabel" Classes="capture-label" Text="100%"
+                               MinWidth="40" TextAlignment="Right" VerticalAlignment="Center" />
+                  </Grid>
+                  <CheckBox x:Name="SeparateMicrophoneTrack" Content="Microphone on its own audio track"
+                            ToolTip.Tip="Desktop audio and the microphone are saved as two audio tracks instead of one mix." />
+                </StackPanel>
 
-              <StackPanel Spacing="6">
-                <TextBlock Classes="capture-label" Text="Replay cache folder (Disk mode)" />
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                  <Border Classes="capture-path">
-                    <TextBlock x:Name="ReplayFolderLabel" Classes="capture-label" TextTrimming="CharacterEllipsis"
-                               VerticalAlignment="Center" />
-                  </Border>
-                  <Button Grid.Column="1" x:Name="ReplayFolderButton" Classes="capture-button" Click="ChooseReplayFolder"
-                          AutomationProperties.Name="Choose replay cache folder">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                      <Path Width="15" Height="13" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
-                            StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
-                            VerticalAlignment="Center" Data="M 2,7 L 2,19 L 22,19 L 22,8 L 11,8 L 8,5 L 2,5 Z" />
-                      <TextBlock Text="Browse" />
-                    </StackPanel>
-                  </Button>
-                </Grid>
-                <TextBlock x:Name="FolderStatus" Classes="capture-status" IsVisible="False" />
-              </StackPanel>
+                <Border Classes="capture-divider" />
 
-              <StackPanel x:Name="WindowsCaptureControls" Spacing="8" IsVisible="False">
-                <Border Classes="capture-divider" Margin="0,0,0,8" />
-                <CheckBox x:Name="CaptureIndicatorToggle" Content="Show on-screen indicator" />
-                <CheckBox x:Name="StartWithWindowsToggle" Content="Start with Windows" />
-                <CheckBox x:Name="StartAsAdministratorToggle" Content="Start with administrator mode"
-                          ToolTip.Tip="Ask for administrator approval the next time FrameExtracting opens." />
-                <WrapPanel ItemSpacing="8" LineSpacing="8" Margin="0,4,0,0">
-                  <Button Classes="capture-button" Content="Add to Start menu" Click="AddToStartMenuClick" />
-                  <Button Classes="capture-button" Content="Windows border settings" Click="OpenBorderSettings" />
-                </WrapPanel>
-                <TextBlock x:Name="CaptureOptionsStatus" Classes="capture-status" IsVisible="False" />
+                <StackPanel Spacing="6">
+                  <TextBlock Classes="capture-label" Text="Output folder" />
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Border Classes="capture-path">
+                      <TextBlock x:Name="OutputFolderLabel" Classes="capture-label" TextTrimming="CharacterEllipsis"
+                                 VerticalAlignment="Center" />
+                    </Border>
+                    <Button Grid.Column="1" x:Name="FolderButton" Classes="capture-button" Click="ChooseOutputFolder"
+                            AutomationProperties.Name="Choose output folder">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Path Width="15" Height="13" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
+                              StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                              VerticalAlignment="Center" Data="M 2,7 L 2,19 L 22,19 L 22,8 L 11,8 L 8,5 L 2,5 Z" />
+                        <TextBlock Text="Browse" />
+                      </StackPanel>
+                    </Button>
+                  </Grid>
+                </StackPanel>
+
+                <StackPanel Spacing="6">
+                  <TextBlock Classes="capture-label" Text="Replay cache folder (Disk mode)" />
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Border Classes="capture-path">
+                      <TextBlock x:Name="ReplayFolderLabel" Classes="capture-label" TextTrimming="CharacterEllipsis"
+                                 VerticalAlignment="Center" />
+                    </Border>
+                    <Button Grid.Column="1" x:Name="ReplayFolderButton" Classes="capture-button" Click="ChooseReplayFolder"
+                            AutomationProperties.Name="Choose replay cache folder">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Path Width="15" Height="13" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
+                              StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                              VerticalAlignment="Center" Data="M 2,7 L 2,19 L 22,19 L 22,8 L 11,8 L 8,5 L 2,5 Z" />
+                        <TextBlock Text="Browse" />
+                      </StackPanel>
+                    </Button>
+                  </Grid>
+                  <TextBlock x:Name="FolderStatus" Classes="capture-status" IsVisible="False" />
+                </StackPanel>
+
+                <StackPanel x:Name="WindowsCaptureControls" Spacing="8" IsVisible="False">
+                  <Border Classes="capture-divider" Margin="0,0,0,8" />
+                  <CheckBox x:Name="CaptureIndicatorToggle" Content="Show on-screen indicator" />
+                  <CheckBox x:Name="StartWithWindowsToggle" Content="Start with Windows" />
+                  <CheckBox x:Name="StartAsAdministratorToggle" Content="Start with administrator mode"
+                            ToolTip.Tip="Ask for administrator approval the next time FrameExtracting opens." />
+                  <WrapPanel ItemSpacing="8" LineSpacing="8" Margin="0,4,0,0">
+                    <Button Classes="capture-button" Content="Add to Start menu" Click="AddToStartMenuClick" />
+                    <Button Classes="capture-button" Content="Windows border settings" Click="OpenBorderSettings" />
+                  </WrapPanel>
+                  <TextBlock x:Name="CaptureOptionsStatus" Classes="capture-status" IsVisible="False" />
+                </StackPanel>
               </StackPanel>
             </StackPanel>
           </Border>

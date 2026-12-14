@@ -38,6 +38,7 @@ internal sealed record CapturePreferences
     public bool CheckForUpdatesOnStartup { get; init; }
     public string? OutputFolder { get; init; }
     public string? ReplayFolder { get; init; }
+    public string[] CollapsedSections { get; init; } = [];
 
     public static CapturePreferences Load(string path)
     {
