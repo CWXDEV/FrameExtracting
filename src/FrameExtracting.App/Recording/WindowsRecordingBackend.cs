@@ -104,9 +104,7 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
             return new SegmentedReplaySession(this, options, replay);
         }
 
-        options = options with { Source = ResolveSource(options.Source) };
-        var (native, buffer, program) = StartBufferedCapture(options, replay);
-        return new ReplaySession(native, buffer, program);
+        return new RestartingReplaySession(this, options, replay);
     }
 
     private (NativeSession Native, ReplayBuffer Buffer, string Program) StartBufferedCapture(
@@ -305,61 +303,6 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
             }
 
             return CaptureFile.Complete(partial, folder, program, timestamp);
-        }
-    }
-
-    private sealed class ReplaySession : IReplaySession
-    {
-        private readonly ReplayBuffer _buffer;
-        private readonly NativeSession _native;
-        private readonly string _programFolder;
-
-        public TimeSpan Available => _buffer.Available;
-        public string? StorageNotice => _buffer.StorageNotice;
-        public Task Started => _native.Started;
-        public Task Completion { get; }
-
-        public ReplaySession(NativeSession native, ReplayBuffer buffer, string programFolder)
-        {
-            _buffer = buffer;
-            _programFolder = programFolder;
-            _native = native;
-            Completion = FinishAsync();
-        }
-
-        public void Stop()
-        {
-            _buffer.StopBuffering();
-            _native.Stop();
-        }
-
-        public async Task<ReplaySaveResult> SaveAsync(string folder) =>
-            new([await _buffer.SaveAsync(Path.Combine(folder, _programFolder), _programFolder).ConfigureAwait(false)]);
-
-        private async Task FinishAsync()
-        {
-            try
-            {
-                var ended = await Task.WhenAny(_native.Completion, _buffer.Error).ConfigureAwait(false);
-                if (ended == _buffer.Error)
-                {
-                    Stop();
-                    try { await _native.Completion.ConfigureAwait(false); }
-                    catch (InvalidOperationException) { }
-                    throw await _buffer.Error.ConfigureAwait(false);
-                }
-
-                await _native.Completion.ConfigureAwait(false);
-            }
-            finally
-            {
-                await _buffer.DisposeAsync().ConfigureAwait(false);
-            }
-
-            if (_buffer.Error.IsCompletedSuccessfully)
-            {
-                throw await _buffer.Error.ConfigureAwait(false);
-            }
         }
     }
 

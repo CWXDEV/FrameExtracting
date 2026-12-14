@@ -106,16 +106,10 @@ internal sealed class ReplayBuffer : IAsyncDisposable
         }
     }
 
-    public async Task<string> SaveAsync(string folder, string program)
-    {
-        var timestamp = DateTime.Now;
-        using var snapshot = CaptureExport()
-            ?? throw new InvalidOperationException("Replay is still filling or a save is already in progress.");
-        var path = await WriteClipAsync(folder, [snapshot], partial => CaptureFile.Complete(partial, folder, program, timestamp))
-            .ConfigureAwait(false);
-        snapshot.ConsumeOnDispose = true;
-        return path;
-    }
+    // Writes the snapshots, oldest first, as one clip named by program and time.
+    public static Task<string> WriteClipAsync(string folder, string program, DateTime timestamp,
+        IReadOnlyList<ExportSnapshot> snapshots) =>
+        WriteClipAsync(folder, snapshots, partial => CaptureFile.Complete(partial, folder, program, timestamp));
 
     // Hold the newest `length` of media (rounded back to a keyframe, so never shorter) while capture continues
     // and any disk files age out of the rolling buffer.
