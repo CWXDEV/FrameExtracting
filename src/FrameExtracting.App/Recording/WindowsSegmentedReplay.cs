@@ -77,6 +77,17 @@ internal sealed partial class WindowsRecordingBackend
             }
         }
 
+        public string? StorageNotice
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return NewestFirst().FirstOrDefault()?.Buffer.StorageNotice;
+                }
+            }
+        }
+
         public void Stop()
         {
             lock (_gate)

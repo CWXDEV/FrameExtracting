@@ -28,6 +28,7 @@ internal sealed record CapturePreferences
     public bool ShowIndicator { get; init; }
     public int ReplaySeconds { get; init; } = 30;
     public bool UseDiskReplay { get; init; }
+    public ReplayStorageKind? ReplayStorage { get; init; }
     public bool SeparateReplayByWindow { get; init; }
     public bool ReplayEnabled { get; init; }
     public bool StartAsAdministrator { get; init; }

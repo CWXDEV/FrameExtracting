@@ -315,6 +315,7 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
         private readonly string _programFolder;
 
         public TimeSpan Available => _buffer.Available;
+        public string? StorageNotice => _buffer.StorageNotice;
         public Task Started => _native.Started;
         public Task Completion { get; }
 

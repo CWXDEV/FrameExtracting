@@ -44,7 +44,9 @@ public partial class MainWindow
         SeparateMicrophoneTrack.IsChecked = preferences.SeparateMicrophoneTrack;
         CaptureIndicatorToggle.IsChecked = preferences.ShowIndicator;
         ReplaySeconds.Value = Math.Clamp(preferences.ReplaySeconds, 5, 1200);
-        ReplayStorage.SelectedIndex = preferences.UseDiskReplay ? 1 : 0;
+        // Settings from before VRAM storage only have UseDiskReplay.
+        ReplayStorage.SelectedIndex = (int)(preferences.ReplayStorage
+            ?? (preferences.UseDiskReplay ? ReplayStorageKind.Disk : ReplayStorageKind.Memory));
         SeparateReplayToggle.IsChecked = preferences.SeparateReplayByWindow;
         StartAsAdministratorToggle.IsChecked = preferences.StartAsAdministrator;
     }
@@ -131,7 +133,8 @@ public partial class MainWindow
             SeparateMicrophoneTrack = SeparateMicrophoneTrack.IsChecked == true,
             ShowIndicator = CaptureIndicatorToggle.IsChecked == true,
             ReplaySeconds = (int)(ReplaySeconds.Value ?? 30),
-            UseDiskReplay = ReplayStorage.SelectedIndex == 1,
+            UseDiskReplay = SelectedReplayStorage == ReplayStorageKind.Disk,
+            ReplayStorage = SelectedReplayStorage,
             SeparateReplayByWindow = SeparateReplayToggle.IsChecked == true,
             ReplayEnabled = _replayEnabledPreference,
             StartAsAdministrator = StartAsAdministratorToggle.IsChecked == true,

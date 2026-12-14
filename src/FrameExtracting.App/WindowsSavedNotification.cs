@@ -48,6 +48,19 @@ internal static class WindowsSavedNotification
         return activated;
     }
 
+    // A notification with no Open folder button.
+    public static void ShowMessage(string title, string details)
+    {
+        try
+        {
+            new ToastContentBuilder().AddText(title).AddText(details).Show();
+        }
+        catch (Exception error)
+        {
+            Trace.WriteLine(error);
+        }
+    }
+
     public static void Show(string title, string details, string? folder = null)
     {
         try

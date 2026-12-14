@@ -206,9 +206,14 @@
                     <ComboBox x:Name="ReplayStorage" SelectedIndex="0" AutomationProperties.Name="Replay storage">
                       <ComboBoxItem Content="RAM" />
                       <ComboBoxItem Content="Disk" />
+                      <ComboBoxItem Content="VRAM (experimental)"
+                                    ToolTip.Tip="Keeps the replay in graphics card memory. Falls back to RAM when VRAM is short." />
                     </ComboBox>
                   </StackPanel>
                 </Grid>
+
+                <TextBlock x:Name="VramReplayWarning" Classes="capture-status" Foreground="#F2C46D" IsVisible="False"
+                           Text="Experimental. Uses graphics memory that games may need, which can cause stutter. If VRAM runs out, replay switches to RAM. If the graphics driver crashes or resets, the buffered replay is lost." />
 
                 <CheckBox x:Name="SeparateReplayToggle" Content="Separate replay by window"
                           ToolTip.Tip="With Follow active window, each window keeps its own resolution." />

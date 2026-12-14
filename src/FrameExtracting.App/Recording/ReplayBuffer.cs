@@ -11,7 +11,8 @@ namespace FrameExtracting.App.Recording;
 
 internal sealed class ReplayBuffer : IAsyncDisposable
 {
-    internal sealed record Entry(FragmentedMp4.Fragment Fragment, long PayloadPosition, byte[]? Data, string? Path);
+    internal sealed record Entry(FragmentedMp4.Fragment Fragment, long PayloadPosition, byte[]? Data, string? Path,
+        GpuReplayCache.Block? Gpu = null);
 
     internal sealed class ExportSnapshot(ReplayBuffer owner, Entry[] entries, byte[] initialization, FragmentedMp4 muxer)
         : IDisposable
@@ -39,6 +40,10 @@ internal sealed class ReplayBuffer : IAsyncDisposable
     private readonly long _timeLimit;
     private readonly VideoCodec _codec;
     private readonly string? _cachePath;
+    private readonly bool _useGpu;
+    private long _gpuGeneration;
+    private bool _gpuLost;
+    private volatile string? _storageNotice;
     private readonly LinkedList<Entry> _entries = new();
     private readonly Channel<(byte[] Box, long Position)> _input = Channel.CreateBounded<(byte[], long)>(8);
     private readonly TaskCompletionSource<Exception> _error = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -47,7 +52,7 @@ internal sealed class ReplayBuffer : IAsyncDisposable
     private static readonly long HardLimitMargin = TimeSpan.FromSeconds(30).Ticks;
     private long _queuedBytes;
     private long _diskSequence;
-    private readonly List<string> _deferredDeletes = new();
+    private readonly List<Entry> _deferredReleases = new();
     private HashSet<Entry>? _exportEntries;
     private TaskCompletionSource? _exportFinished;
     private bool _disposing;
@@ -57,14 +62,20 @@ internal sealed class ReplayBuffer : IAsyncDisposable
     public FragmentCaptureStream Input { get; }
     public Task<Exception> Error => _error.Task;
 
+    // Why VRAM replay is buffering in RAM instead, if it is.
+    public string? StorageNotice => _storageNotice;
+
     public ReplayBuffer(ReplayOptions options, VideoCodec codec)
     {
         _timeLimit = options.Duration.Ticks;
         _codec = codec;
-        if (options.DiskFolder is { } diskFolder)
+        if (options.Storage == ReplayStorageKind.Disk)
         {
-            _cachePath = Directory.CreateDirectory(Path.Combine(diskFolder, $"FrameExtracting-{Guid.NewGuid():N}")).FullName;
+            _cachePath = Directory.CreateDirectory(Path.Combine(options.DiskFolder, $"FrameExtracting-{Guid.NewGuid():N}")).FullName;
         }
+
+        _useGpu = options.Storage == ReplayStorageKind.Gpu;
+        _gpuGeneration = GpuReplayCache.Generation;
 
         Input = new FragmentCaptureStream(Publish, Fail);
         _consumer = Task.Run(ConsumeAsync);
@@ -157,24 +168,20 @@ internal sealed class ReplayBuffer : IAsyncDisposable
             while (consumedThrough is { } position && _entries.First is { } first &&
                 first.Value.Fragment.Position <= position)
             {
-                if (first.Value.Path is { } path)
-                {
-                    _deferredDeletes.Add(path);
-                }
-
+                _deferredReleases.Add(first.Value);
                 _entries.RemoveFirst();
             }
         }
 
         // Capture can continue while the consumed disk fragments are removed.
-        foreach (var path in _deferredDeletes)
+        foreach (var entry in _deferredReleases)
         {
-            Delete(path);
+            Release(entry);
         }
 
         lock (_gate)
         {
-            _deferredDeletes.Clear();
+            _deferredReleases.Clear();
             _exportFinished!.SetResult();
             _exportFinished = null;
         }
@@ -211,20 +218,13 @@ internal sealed class ReplayBuffer : IAsyncDisposable
                         var entry = snapshot.Entries[index];
                         if (flat is not null)
                         {
-                            WriteFlatPayload(flat, entry, index == 0);
+                            UsePayload(entry, (flat, entry, first: index == 0), static (payload, state) =>
+                                state.flat.WritePayload(state.entry.Fragment, state.entry.PayloadPosition, payload, state.first));
                             continue;
                         }
 
                         file.Write(snapshot.Muxer.GetHeader(entry.Fragment, file.Position, ++sequence, index == 0));
-                        if (entry.Data is { } data)
-                        {
-                            file.Write(data);
-                        }
-                        else
-                        {
-                            using var input = File.OpenRead(entry.Path!);
-                            input.CopyTo(file);
-                        }
+                        UsePayload(entry, file, static (payload, output) => output.Write(payload));
                     }
                 }
 
@@ -240,22 +240,30 @@ internal sealed class ReplayBuffer : IAsyncDisposable
         }
     }
 
-    private static void WriteFlatPayload(FragmentedMp4.FlatClip clip, Entry entry, bool first)
+    private static void UsePayload<TState>(Entry entry, TState state, ReadOnlySpanAction<byte, TState> use)
     {
         if (entry.Data is { } data)
         {
-            clip.WritePayload(entry.Fragment, entry.PayloadPosition, data, first);
+            use(data, state);
             return;
         }
 
-        using var input = File.OpenRead(entry.Path!);
-        var length = checked((int)input.Length);
+        using var input = entry.Gpu is null ? File.OpenRead(entry.Path!) : null;
+        var length = entry.Gpu?.Length ?? checked((int)input!.Length);
         var rented = ArrayPool<byte>.Shared.Rent(length);
         try
         {
             var payload = rented.AsSpan(0, length);
-            input.ReadExactly(payload);
-            clip.WritePayload(entry.Fragment, entry.PayloadPosition, payload, first);
+            if (entry.Gpu is { } block)
+            {
+                GpuReplayCache.Read(block, payload);
+            }
+            else
+            {
+                input!.ReadExactly(payload);
+            }
+
+            use(payload, state);
         }
         finally
         {
@@ -350,9 +358,32 @@ internal sealed class ReplayBuffer : IAsyncDisposable
             }
         }
 
+        GpuReplayCache.Block? block = null;
+        string? notice = null;
+        if (_useGpu)
+        {
+            block = GpuReplayCache.Store(payload, out notice);
+        }
+
         lock (_gate)
         {
-            _entries.AddLast(new Entry(fragment, payloadPosition, diskPath is null ? payload : null, diskPath));
+            // A reset graphics device loses what it held: keep only the fragments that follow the lost ones.
+            if (_gpuGeneration != GpuReplayCache.Generation)
+            {
+                _gpuGeneration = GpuReplayCache.Generation;
+                if (_entries.LastOrDefault(entry => entry.Gpu?.IsLost == true) is { } lost)
+                {
+                    while (!ReferenceEquals(RemoveOldest(), lost)) { }
+                    _gpuLost = true;
+                }
+            }
+
+            // Report the loss until VRAM is usable again.
+            _gpuLost &= notice is not null;
+            _storageNotice = _gpuLost ? GpuReplayCache.LostNotice : notice;
+
+            _entries.AddLast(new Entry(fragment, payloadPosition, diskPath is null && block is null ? payload : null,
+                diskPath, block));
             var target = fragment.End - _timeLimit;
             var nextKeyframe = _entries.LastOrDefault(entry => entry.Fragment.Keyframe <= target);
             while (nextKeyframe is not null && _entries.First is { } first && !ReferenceEquals(first.Value, nextKeyframe))
@@ -370,20 +401,28 @@ internal sealed class ReplayBuffer : IAsyncDisposable
         }
     }
 
-    private void RemoveOldest()
+    private Entry RemoveOldest()
     {
         var first = _entries.First!.Value;
         _entries.RemoveFirst();
-        if (first.Path is { } path)
+        if (_exportEntries?.Contains(first) == true)
         {
-            if (_exportEntries?.Contains(first) == true)
-            {
-                _deferredDeletes.Add(path);
-            }
-            else
-            {
-                Delete(path);
-            }
+            _deferredReleases.Add(first);
+        }
+        else
+        {
+            Release(first);
+        }
+
+        return first;
+    }
+
+    private static void Release(Entry entry)
+    {
+        Delete(entry.Path);
+        if (entry.Gpu is { } block)
+        {
+            GpuReplayCache.Free(block);
         }
     }
 
@@ -407,7 +446,7 @@ internal sealed class ReplayBuffer : IAsyncDisposable
         {
             foreach (var entry in _entries)
             {
-                Delete(entry.Path);
+                Release(entry);
             }
             _entries.Clear();
 

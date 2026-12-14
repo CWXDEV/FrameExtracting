@@ -38,13 +38,16 @@ internal interface IRecordingSession
     void Stop();
 }
 
-internal sealed record ReplayOptions(TimeSpan Duration, string? DiskFolder, bool SeparateByWindow = false);
+internal enum ReplayStorageKind { Memory, Disk, Gpu }
+
+internal sealed record ReplayOptions(TimeSpan Duration, ReplayStorageKind Storage, string DiskFolder, bool SeparateByWindow = false);
 
 internal sealed record ReplaySaveResult(IReadOnlyList<string> Paths, int FailedCount = 0, string? Error = null);
 
 internal interface IReplaySession
 {
     TimeSpan Available { get; }
+    string? StorageNotice { get; }
     Task Started { get; }
     Task Completion { get; }
     Task<ReplaySaveResult> SaveAsync(string folder);

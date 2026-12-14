@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -26,6 +27,7 @@ public partial class MainWindow : Window
     private bool _stoppingReplay;
     private bool _savingReplay;
     private long? _lastReplayShortcutSave;
+    private readonly HashSet<string> _notifiedStorageNotices = [];
     private bool _closing;
     private bool _pickingFolder;
     private bool _compactLayout;
@@ -403,11 +405,12 @@ public partial class MainWindow : Window
         try
         {
             var options = new ReplayOptions(TimeSpan.FromSeconds((double)(ReplaySeconds.Value ?? 30)),
-                ReplayStorage.SelectedIndex == 1 ? _replayFolder : null,
+                SelectedReplayStorage, _replayFolder,
                 SeparateReplayToggle.IsChecked == true);
             var replay = _backend!.StartReplay(recordingOptions, options);
             _replay = replay;
             _lastReplayShortcutSave = null;
+            _notifiedStorageNotices.Clear();
             ReplayStatus.Text = "Enabling replay…";
             UpdateControls();
             _replayTimer.Start();
@@ -487,6 +490,18 @@ public partial class MainWindow : Window
             {
                 ReplayStatus.Text = $"Could not save replay. {error.Message}";
             }
+
+#if WINDOWS_CAPTURE
+            // Saves from a shortcut usually happen with the window hidden.
+            for (var cause = error; cause is not null; cause = cause.InnerException)
+            {
+                if (cause is GpuReplayCache.LostException)
+                {
+                    WindowsSavedNotification.ShowMessage("Replay not saved", GpuReplayCache.LostMessage);
+                    break;
+                }
+            }
+#endif
         }
         finally
         {
@@ -531,13 +546,49 @@ public partial class MainWindow : Window
         var available = replay.Available;
         ReplayAvailable.Text = $"{available.TotalSeconds:0.0} s available";
         UpdateSaveReplayButton(available);
-        if (ReplayStatus.Text == "Enabling replay…" && available > TimeSpan.Zero)
+        if (ReplayStatus.Text == "Enabling replay…" && available > TimeSpan.Zero ||
+            ReplayStatus.Text?.StartsWith("Replay enabled", StringComparison.Ordinal) == true)
         {
-            ReplayStatus.Text = "Replay enabled";
+            ReplayStatus.Text = replay.StorageNotice is { } notice ? $"Replay enabled · {notice}" : "Replay enabled";
         }
+
+        NotifyStorageNotice(replay.StorageNotice);
+    }
+
+    // VRAM problems reach the user even with the window in the tray: one notification per kind and replay
+    // session, except that a lost graphics device is reported again once VRAM has worked in between.
+    private void NotifyStorageNotice(string? notice)
+    {
+        if (notice is null)
+        {
+            _notifiedStorageNotices.Remove(GpuReplayCache.LostNotice);
+            return;
+        }
+
+        if (!_notifiedStorageNotices.Add(notice))
+        {
+            return;
+        }
+
+#if WINDOWS_CAPTURE
+        var (title, details) = notice switch
+        {
+            GpuReplayCache.LostNotice => ("Graphics driver reset",
+                "Replay footage stored in VRAM was lost; buffering continues in RAM."),
+            GpuReplayCache.FullNotice => ("Replay switched to RAM", "Not enough VRAM is free for the replay buffer."),
+            _ => ("Replay switched to RAM", "VRAM storage is not available on this graphics card.")
+        };
+        WindowsSavedNotification.ShowMessage(title, details);
+#endif
     }
 
     private int SelectedFrameRate => FrameRate.SelectedIndex == 1 ? 30 : 60;
+    private ReplayStorageKind SelectedReplayStorage => ReplayStorage.SelectedIndex switch
+    {
+        1 => ReplayStorageKind.Disk,
+        2 => ReplayStorageKind.Gpu,
+        _ => ReplayStorageKind.Memory
+    };
     private int SelectedBitrate => Math.Clamp((int)(VideoBitrate.Value ?? 12), 1, 200);
     private int SelectedMicrophoneVolume => (int)Math.Round(MicrophoneVolume.Value);
     private VideoCodec SelectedCodec => (VideoCodecPicker.SelectedItem as VideoCodecChoice)?.Codec ?? VideoCodec.H264;
@@ -561,6 +612,7 @@ public partial class MainWindow : Window
         MicrophoneVolume.IsEnabled = canConfigure && Microphone.IsChecked == true;
         SeparateMicrophoneTrack.IsEnabled = canConfigure && Microphone.IsChecked == true && DesktopAudio.IsChecked == true;
         ReplaySeconds.IsEnabled = ReplayStorage.IsEnabled = ReplayFolderButton.IsEnabled = canConfigure;
+        VramReplayWarning.IsVisible = SelectedReplayStorage == ReplayStorageKind.Gpu;
         SeparateReplayToggle.IsEnabled = canConfigure && SourcePicker.SelectedItem is CaptureSource { Kind: CaptureSourceKind.ActiveWindow };
         RecordingButton.IsEnabled = !_closing && (_session is not null
             ? !_stoppingRecording
