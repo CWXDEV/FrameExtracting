@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security;
@@ -40,8 +41,10 @@ public partial class MainWindow
 
         try
         {
+            WindowsStartup.Repair();
             StartWithWindowsToggle.IsChecked = WindowsStartup.IsEnabled();
             StartWithWindowsToggle.IsCheckedChanged += (_, _) => ChangeStartupOption();
+            Activated += (_, _) => SyncStartupOption();
         }
         catch (Exception error) when (IsStartupError(error))
         {
@@ -68,6 +71,30 @@ public partial class MainWindow
             StartWithWindowsToggle.IsChecked = !enabled;
             _syncingStartupOption = false;
             ShowCaptureOptionsStatus("Could not update the Windows startup setting.");
+        }
+    }
+
+    // Task Manager can turn the entry off while the app runs: show its current state.
+    private void SyncStartupOption()
+    {
+        if (!OperatingSystem.IsWindows() || !StartWithWindowsToggle.IsEnabled)
+        {
+            return;
+        }
+
+        try
+        {
+            var enabled = WindowsStartup.IsEnabled();
+            if (StartWithWindowsToggle.IsChecked != enabled)
+            {
+                _syncingStartupOption = true;
+                StartWithWindowsToggle.IsChecked = enabled;
+                _syncingStartupOption = false;
+            }
+        }
+        catch (Exception error) when (IsStartupError(error))
+        {
+            Trace.WriteLine(error);
         }
     }
 

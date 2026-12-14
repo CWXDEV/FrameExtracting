@@ -5,6 +5,12 @@
     <RootNamespace>FrameExtracting.App</RootNamespace>
     <TargetFramework>net11.0</TargetFramework>
     <VersionPrefix>0.0.0</VersionPrefix>
+    <!-- Task Manager shows these as the startup entry's name and publisher. -->
+    <Product>FrameExtracting</Product>
+    <AssemblyTitle>FrameExtracting</AssemblyTitle>
+    <Company>CWXDEV</Company>
+    <Authors>CWXDEV</Authors>
+    <Copyright>Copyright © CWXDEV</Copyright>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
