@@ -17,7 +17,7 @@ public partial class MainWindow
         if (ShowNotificationsToggle.IsChecked == true)
         {
             _notificationOverlay ??= new NotificationOverlay();
-            _notificationOverlay.ShowNotification(title, details, folder, kind);
+            _notificationOverlay.ShowNotification(title, details, folder, kind, SelectedNotificationPosition);
         }
 
         if (NotificationSoundToggle.IsChecked == true)
@@ -25,6 +25,11 @@ public partial class MainWindow
             NotificationSound.Play(kind);
         }
     }
+
+    private NotificationPosition SelectedNotificationPosition =>
+        NotificationPositionPicker.SelectedIndex is >= 0 and <= 3
+            ? (NotificationPosition)NotificationPositionPicker.SelectedIndex
+            : NotificationPosition.BottomRight;
 
     private void CloseNotificationOverlay()
     {

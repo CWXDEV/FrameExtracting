@@ -19,6 +19,15 @@ internal enum NotificationKind
     Warning
 }
 
+// Saved by number in the settings file: append new values only.
+internal enum NotificationPosition
+{
+    BottomRight,
+    TopRight,
+    BottomLeft,
+    TopLeft
+}
+
 // The app's own notification: a small card in the corner of the primary screen.
 // It never takes focus, so a game keeps keyboard input while it shows.
 internal sealed class NotificationOverlay : Window
@@ -122,7 +131,8 @@ internal sealed class NotificationOverlay : Window
         };
     }
 
-    public void ShowNotification(string title, string details, string? folder, NotificationKind kind)
+    public void ShowNotification(string title, string details, string? folder, NotificationKind kind,
+        NotificationPosition position)
     {
         _title.Text = title;
         _details.Text = details;
@@ -134,9 +144,19 @@ internal sealed class NotificationOverlay : Window
         {
             var area = screen.WorkingArea;
             var margin = (int)Math.Round(16 * screen.Scaling);
-            Position = new PixelPoint(
-                area.Right - (int)Math.Ceiling(CardWidth * screen.Scaling) - margin,
-                area.Bottom - (int)Math.Ceiling(CardHeight * screen.Scaling) - margin);
+            var width = (int)Math.Ceiling(CardWidth * screen.Scaling);
+            var height = (int)Math.Ceiling(CardHeight * screen.Scaling);
+            // The capture indicator sits in the top-right corner, so a top-right card goes below it.
+            var indicatorGap = (int)Math.Round(48 * screen.Scaling);
+            var left = position is NotificationPosition.BottomLeft or NotificationPosition.TopLeft;
+            var x = left ? area.X + margin : area.Right - width - margin;
+            var y = position switch
+            {
+                NotificationPosition.TopRight => area.Y + margin + indicatorGap,
+                NotificationPosition.TopLeft => area.Y + margin,
+                _ => area.Bottom - height - margin
+            };
+            Position = new PixelPoint(x, y);
         }
 
         if (!IsVisible)

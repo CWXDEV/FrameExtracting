@@ -28,6 +28,7 @@ internal sealed record CapturePreferences
     public bool ShowIndicator { get; init; }
     public bool ShowNotifications { get; init; } = true;
     public bool NotificationSound { get; init; } = true;
+    public NotificationPosition NotificationPosition { get; init; }
     public int ReplaySeconds { get; init; } = 30;
     public bool UseDiskReplay { get; init; }
     public ReplayStorageKind? ReplayStorage { get; init; }

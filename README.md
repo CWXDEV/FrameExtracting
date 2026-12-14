@@ -73,7 +73,7 @@ With **Separate replay by window**, each save creates one folder under **Output 
 
 Manual recordings and standard replay saves go in a subfolder named after the captured program's executable. **Follow active window** uses the program captured when the session starts. Display captures and sources without an identifiable program use `unknown`.
 
-FrameExtracting shows its own notification in the bottom-right corner after saving a recording or replay, with the saved file path, an **Open folder** button, and a short chime. The card stays out of your recordings and never takes focus from a game. Turn the card or the sound off with **Show a notification when a clip is saved** and **Play a sound when a clip is saved**.
+FrameExtracting shows its own notification in a corner of the screen after saving a recording or replay, with the saved file path, an **Open folder** button, and a short chime. The card stays out of your recordings and never takes focus from a game. The **Notifications** section turns the card and the sound off separately, picks which corner of the screen the card appears in, and has a **Test notification** button.
 
 Manual recordings and standard replay saves use `program - yyyy-MM-dd - HH-mm-ss.fff - 00h00m00s.mp4`. The local timestamp marks recording start or when **Save replay** was pressed. In all filenames, length is the saved video's duration rounded to the nearest second.
 

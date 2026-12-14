@@ -269,6 +269,41 @@
               </StackPanel>
             </Border>
 
+            <Border Classes="capture-card">
+              <StackPanel Spacing="16">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <Border Classes="capture-icon">
+                    <Path Width="16" Height="17" Stretch="Uniform" Stroke="{StaticResource CaptureAccent}"
+                          StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"
+                          Data="M 6,16 L 6,10 A 6,6 0 0 1 18,10 L 18,16 L 20,18 L 4,18 Z M 10,21 L 14,21" />
+                  </Border>
+                  <TextBlock Classes="capture-heading" Text="Notifications" />
+                </StackPanel>
+
+                <StackPanel Spacing="4">
+                  <CheckBox x:Name="ShowNotificationsToggle" Content="Show a notification when a clip is saved" IsChecked="True"
+                            ToolTip.Tip="A small card appears on screen. It stays out of your recordings and never takes focus." />
+                  <CheckBox x:Name="NotificationSoundToggle" Content="Play a sound when a clip is saved" IsChecked="True" />
+                </StackPanel>
+
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <StackPanel Spacing="6">
+                    <TextBlock Classes="capture-label" Text="Position on screen" />
+                    <ComboBox x:Name="NotificationPositionPicker" SelectedIndex="0"
+                              AutomationProperties.Name="Notification position on screen">
+                      <ComboBoxItem Content="Bottom right" />
+                      <ComboBoxItem Content="Top right" />
+                      <ComboBoxItem Content="Bottom left" />
+                      <ComboBoxItem Content="Top left" />
+                    </ComboBox>
+                  </StackPanel>
+                  <Button Grid.Column="1" Classes="capture-button" VerticalAlignment="Bottom"
+                          Content="Test notification" Click="TestNotificationClick" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
             <Expander x:Name="ShortcutsPanel" IsVisible="False" HorizontalAlignment="Stretch">
               <Expander.Header>
                 <StackPanel Orientation="Horizontal" Spacing="10">
@@ -438,16 +473,12 @@
               <StackPanel x:Name="WindowsCaptureControls" Spacing="8" IsVisible="False">
                 <Border Classes="capture-divider" Margin="0,0,0,8" />
                 <CheckBox x:Name="CaptureIndicatorToggle" Content="Show on-screen indicator" />
-                <CheckBox x:Name="ShowNotificationsToggle" Content="Show a notification when a clip is saved" IsChecked="True"
-                          ToolTip.Tip="A small card appears in the bottom-right corner. It stays out of your recordings." />
-                <CheckBox x:Name="NotificationSoundToggle" Content="Play a sound when a clip is saved" IsChecked="True" />
                 <CheckBox x:Name="StartWithWindowsToggle" Content="Start with Windows" />
                 <CheckBox x:Name="StartAsAdministratorToggle" Content="Start with administrator mode"
                           ToolTip.Tip="Ask for administrator approval the next time FrameExtracting opens." />
                 <WrapPanel ItemSpacing="8" LineSpacing="8" Margin="0,4,0,0">
                   <Button Classes="capture-button" Content="Add to Start menu" Click="AddToStartMenuClick" />
                   <Button Classes="capture-button" Content="Windows border settings" Click="OpenBorderSettings" />
-                  <Button Classes="capture-button" Content="Test notification" Click="TestNotificationClick" />
                 </WrapPanel>
                 <TextBlock x:Name="CaptureOptionsStatus" Classes="capture-status" IsVisible="False" />
               </StackPanel>
