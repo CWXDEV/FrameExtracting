@@ -92,8 +92,8 @@ public partial class MainWindow : Window
         CaptureWorkspace.RowDefinitions[1].Height = compact ? GridLength.Auto : new GridLength(0);
         CaptureWorkspace.ColumnSpacing = compact ? 0 : 16;
         CaptureWorkspace.RowSpacing = compact ? 16 : 0;
-        Grid.SetColumn(CaptureSettingsCard, compact ? 0 : 1);
-        Grid.SetRow(CaptureSettingsCard, compact ? 1 : 0);
+        Grid.SetColumn(CaptureSettingsColumn, compact ? 0 : 1);
+        Grid.SetRow(CaptureSettingsColumn, compact ? 1 : 0);
     }
 
     internal void AttachTray(Application application)
