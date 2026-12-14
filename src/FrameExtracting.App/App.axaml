@@ -1,7 +1,23 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class="FrameExtracting.App.App">
+             x:Class="FrameExtracting.App.App"
+             RequestedThemeVariant="Dark">
   <Application.Styles>
-    <FluentTheme />
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <!-- Phosphor teal drives checkboxes, sliders and focus. Red stays reserved for live recording. -->
+        <ColorPaletteResources x:Key="Dark"
+                               Accent="#5FC9BC"
+                               AltHigh="#16171A"
+                               AltMediumLow="#1E2024"
+                               RegionColor="#16171A"
+                               ChromeMediumLow="#1E2024"
+                               ChromeMedium="#26292E"
+                               ChromeHigh="#3A3E46"
+                               BaseHigh="#EDEEF0"
+                               BaseMedium="#989CA6"
+                               ErrorText="#FF6B73" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
   </Application.Styles>
 </Application>

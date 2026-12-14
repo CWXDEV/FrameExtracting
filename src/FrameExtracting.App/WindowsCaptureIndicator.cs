@@ -19,8 +19,8 @@ internal sealed class WindowsCaptureIndicator : Window
     private const uint Alpha = 0x00000002;
     private const uint ExcludeFromCapture = 0x00000011;
 
-    private static readonly IBrush RecordingDot = new SolidColorBrush(Color.Parse("#FF6669"));
-    private static readonly IBrush ReplayDot = new SolidColorBrush(Color.Parse("#71D1ED"));
+    private static readonly IBrush RecordingDot = new SolidColorBrush(Color.Parse("#FF4B55"));
+    private static readonly IBrush ReplayDot = new SolidColorBrush(Color.Parse("#5FC9BC"));
     private readonly Ellipse _dot = new() { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _label = new() { Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
 
@@ -36,7 +36,7 @@ internal sealed class WindowsCaptureIndicator : Window
         ShowActivated = false;
         ShowInTaskbar = false;
         WindowDecorations = WindowDecorations.None;
-        Background = new SolidColorBrush(Color.Parse("#182334"));
+        Background = new SolidColorBrush(Color.Parse("#1E2024"));
         Content = new StackPanel
         {
             Orientation = Orientation.Horizontal,
