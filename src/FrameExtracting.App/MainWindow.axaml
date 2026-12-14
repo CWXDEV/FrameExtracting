@@ -74,12 +74,6 @@
       <Setter Property="Height" Value="1" />
       <Setter Property="Background" Value="{StaticResource CaptureStroke}" />
     </Style>
-    <Style Selector="TextBlock.capture-title">
-      <Setter Property="FontFamily" Value="{StaticResource CaptureDisplayFont}" />
-      <Setter Property="FontSize" Value="24" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
     <Style Selector="TextBlock.capture-heading">
       <Setter Property="FontFamily" Value="{StaticResource CaptureDisplayFont}" />
       <Setter Property="FontSize" Value="17" />
@@ -188,19 +182,6 @@
   <Grid>
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="24,20,24,24" MaxWidth="1120" Spacing="20">
-        <StackPanel Orientation="Horizontal" Spacing="12">
-          <Border Classes="capture-icon live" Width="40" Height="40" CornerRadius="10">
-            <Grid>
-              <Path HorizontalAlignment="Center" VerticalAlignment="Center" Width="20" Height="20"
-                    Stretch="Uniform" Stroke="{StaticResource CaptureRed}" StrokeThickness="1.7" StrokeLineCap="Round"
-                    Data="M 8,3 L 3,3 L 3,8 M 16,3 L 21,3 L 21,8 M 21,16 L 21,21 L 16,21 M 3,16 L 3,21 L 8,21" />
-              <Ellipse Width="6" Height="6" HorizontalAlignment="Center" VerticalAlignment="Center"
-                       Fill="{StaticResource CaptureRed}" />
-            </Grid>
-          </Border>
-          <TextBlock Classes="capture-title" Text="Capture" />
-        </StackPanel>
-
         <Grid x:Name="CaptureWorkspace" ColumnDefinitions="1.08*,*" RowDefinitions="Auto,0" ColumnSpacing="16" SizeChanged="ArrangeCaptureWorkspace">
           <StackPanel Spacing="16">
             <Border Classes="capture-card">
