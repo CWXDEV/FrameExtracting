@@ -158,7 +158,6 @@ public partial class MainWindow
             return;
         }
 
-        _restoreReplayTimer.Tick += (_, _) => TryRestoreReplay();
         _restoreReplayTimer.Start();
         Dispatcher.UIThread.Post(TryRestoreReplay, DispatcherPriority.Background);
     }
@@ -167,6 +166,13 @@ public partial class MainWindow
     {
         if (!_restoreReplayTimer.IsEnabled || _closing || _recordingRequested || _replay is not null || _backend is null)
         {
+            return;
+        }
+
+        if (!ReplayMayStart())
+        {
+            ReplayStatus.Text = "Waiting for the Windows desktop…";
+            UpdateControls();
             return;
         }
 

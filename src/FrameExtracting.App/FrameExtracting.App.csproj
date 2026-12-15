@@ -37,6 +37,7 @@
 
   <ItemGroup Condition="'$(UseWindowsCapture)' == 'true'">
     <PackageReference Include="System.Drawing.Common" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Win32.SystemEvents" Version="11.0.0" />
     <Reference Include="ScreenRecorderLib" HintPath="../../vendor/ScreenRecorderLib/win-x64/ScreenRecorderLib.dll" />
     <None Include="../../vendor/ScreenRecorderLib/LICENSE" Link="licenses/ScreenRecorderLib.txt"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

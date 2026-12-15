@@ -455,6 +455,27 @@ internal sealed class ReplayBuffer : IAsyncDisposable
         Input.Dispose();
     }
 
+    // Removes disk caches a previous run left behind when Windows ended it before it could clean up.
+    // Call it only before any replay of this run has started.
+    public static void DeleteLeftovers(string folder)
+    {
+        try
+        {
+            foreach (var cache in Directory.EnumerateDirectories(folder, "FrameExtracting-*"))
+            {
+                var name = Path.GetFileName(cache.AsSpan())["FrameExtracting-".Length..];
+                if (name.Length == 32 && Guid.TryParseExact(name, "N", out _))
+                {
+                    try { Directory.Delete(cache, recursive: true); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
     private static void Delete(string? path)
     {
         if (path is null)

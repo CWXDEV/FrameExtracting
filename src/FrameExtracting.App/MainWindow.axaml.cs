@@ -63,6 +63,7 @@ public partial class MainWindow : Window
         Closing += OnClosing;
         Opened += (_, _) => InitializeShortcuts();
         Opened += RestoreReplayOnOpen;
+        _restoreReplayTimer.Tick += (_, _) => TryRestoreReplay();
         SourcePicker.SelectionChanged += (_, _) => UpdateControls();
         if (backend is null)
         {
@@ -76,6 +77,7 @@ public partial class MainWindow : Window
         RefreshSources(this, new RoutedEventArgs());
         TrackCapturePreferences();
         InitializeStartupOption();
+        InitializeSessionEvents();
     }
 
 
@@ -407,6 +409,12 @@ public partial class MainWindow : Window
             var options = new ReplayOptions(TimeSpan.FromSeconds((double)(ReplaySeconds.Value ?? 30)),
                 SelectedReplayStorage, _replayFolder,
                 SeparateReplayToggle.IsChecked == true);
+            if (!_replayLeftoversDeleted)
+            {
+                _replayLeftoversDeleted = true;
+                ReplayBuffer.DeleteLeftovers(_replayFolder);
+            }
+
             var replay = _backend!.StartReplay(recordingOptions, options);
             _replay = replay;
             _lastReplayShortcutSave = null;
@@ -645,6 +653,13 @@ public partial class MainWindow : Window
         }
 
         if (!_recordingRequested && _replay is null)
+        {
+            return;
+        }
+
+        // Windows is signing out, restarting or shutting down. The replay buffer ends with the app, so close
+        // now instead of holding Windows on its sign-out screen, still capturing, while the replay stops.
+        if (args.CloseReason == WindowCloseReason.OSShutdown && !_recordingRequested)
         {
             return;
         }
