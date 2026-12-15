@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using Microsoft.Win32;
@@ -71,6 +72,39 @@ internal static class WindowsStartup
         }
 
         key.SetValue(EntryName, GetCommand(), RegistryValueKind.String);
+    }
+
+    private const string CompatibilityKey = @"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
+
+    // "Run this program as an administrator" in the exe's Compatibility tab makes Windows refuse
+    // the Run entry at sign-in without a message, though the same command works from Win+R.
+    public static bool IsBlockedByRunAsAdministrator()
+    {
+        var (executable, _) = GetLaunchTarget();
+        return HasRunAsAdministrator(Registry.CurrentUser, executable)
+               || HasRunAsAdministrator(Registry.LocalMachine, executable);
+    }
+
+    private static bool HasRunAsAdministrator(RegistryKey root, string executable)
+    {
+        using var key = root.OpenSubKey(CompatibilityKey);
+        if (key is null)
+        {
+            return false;
+        }
+
+        foreach (var name in key.GetValueNames())
+        {
+            if (string.Equals(name, executable, StringComparison.OrdinalIgnoreCase)
+                && key.GetValue(name) is string flags
+                && flags.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                    .Contains("RUNASADMIN", StringComparer.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string GetCommand()

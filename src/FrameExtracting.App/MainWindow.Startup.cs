@@ -44,6 +44,7 @@ public partial class MainWindow
             WindowsStartup.Repair();
             StartWithWindowsToggle.IsChecked = WindowsStartup.IsEnabled();
             StartWithWindowsToggle.IsCheckedChanged += (_, _) => ChangeStartupOption();
+            WarnIfStartupBlocked();
             Activated += (_, _) => SyncStartupOption();
         }
         catch (Exception error) when (IsStartupError(error))
@@ -64,6 +65,7 @@ public partial class MainWindow
         try
         {
             WindowsStartup.SetEnabled(enabled);
+            WarnIfStartupBlocked();
         }
         catch (Exception error) when (IsStartupError(error))
         {
@@ -110,6 +112,33 @@ public partial class MainWindow
         {
             ShowCaptureOptionsStatus("Could not add FrameExtracting to the Start menu. " + error.Message);
         }
+    }
+
+    private void WarnIfStartupBlocked()
+    {
+        if (!OperatingSystem.IsWindows() || StartWithWindowsToggle.IsChecked != true)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!WindowsStartup.IsBlockedByRunAsAdministrator())
+            {
+                return;
+            }
+        }
+        catch (Exception error) when (IsStartupError(error))
+        {
+            Trace.WriteLine(error);
+            return;
+        }
+
+        const string message = "Windows will not start FrameExtracting at sign-in while \"Run this program as an administrator\" " +
+                               "is ticked in FrameExtracting.exe's Properties > Compatibility. Untick it there, including under " +
+                               "\"Change settings for all users\", and turn on Start as administrator here instead.";
+        AppLog.Warning("Start with Windows is blocked by the Run as administrator compatibility setting");
+        ShowCaptureOptionsStatus(message);
     }
 
     private static bool IsStartupError(Exception error) =>
