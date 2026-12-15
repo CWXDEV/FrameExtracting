@@ -26,6 +26,36 @@ public partial class MainWindow
         }
     }
 
+    // Shown even with notifications off: the person needs to know the app stopped and why.
+    internal void ShowPreviousFailure(string reason)
+    {
+        var message = $"FrameExtracting stopped last time. {reason}";
+        ShowCaptureOptionsStatus($"{message} Details are in {AppLog.FilePath}");
+        ShowProblem("FrameExtracting stopped last time", reason);
+    }
+
+    internal void ShowUnexpectedError(string reason)
+    {
+        ShowCaptureOptionsStatus($"Something went wrong, but FrameExtracting kept running. {reason} Details are in {AppLog.FilePath}");
+        ShowProblem("Something went wrong", $"{reason} FrameExtracting kept running.");
+    }
+
+    private void ShowProblem(string title, string details)
+    {
+        if (_closing)
+        {
+            return;
+        }
+
+        _notificationOverlay ??= new NotificationOverlay();
+        _notificationOverlay.ShowNotification(title, details, AppLog.Folder,
+            NotificationKind.Warning, SelectedNotificationPosition);
+        if (NotificationSoundToggle.IsChecked == true)
+        {
+            NotificationSound.Play(NotificationKind.Warning);
+        }
+    }
+
     private NotificationPosition SelectedNotificationPosition =>
         NotificationPositionPicker.SelectedIndex is >= 0 and <= 3
             ? (NotificationPosition)NotificationPositionPicker.SelectedIndex

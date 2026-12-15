@@ -19,7 +19,15 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
 
     public WindowsRecordingBackend()
     {
-        _supportsAv1 = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26200) && Recorder.SupportsHardwareAv1();
+        try
+        {
+            _supportsAv1 = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26200) && Recorder.SupportsHardwareAv1();
+        }
+        catch (Exception error)
+        {
+            // At sign-in the graphics driver may not be ready to answer: offer the other codecs.
+            Trace.TraceWarning("Could not check for AV1 hardware encoding: {0}", error);
+        }
         var h264 = new VideoCodecChoice(VideoCodec.H264, "H.264");
         var hevc = new VideoCodecChoice(VideoCodec.Hevc, "HEVC (H.265)");
         var av1 = new VideoCodecChoice(VideoCodec.Av1, "AV1");
