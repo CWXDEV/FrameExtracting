@@ -336,6 +336,12 @@ internal sealed partial class WindowsRecordingBackend
                     {
                         paths.Add(await ReplayBuffer.WriteNumberedClipAsync(replayFolder, first.Segment.Program,
                             ++order, compatible).ConfigureAwait(false));
+                        // Like single-window replay, a saved clip leaves the buffer so the next save holds only
+                        // newer footage instead of repeating it.
+                        foreach (var snapshot in compatible)
+                        {
+                            snapshot.ConsumeOnDispose = true;
+                        }
                     }
                     catch (Exception error)
                     {
