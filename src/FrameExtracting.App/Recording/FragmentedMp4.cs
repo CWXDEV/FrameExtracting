@@ -150,6 +150,30 @@ internal sealed partial class FragmentedMp4
         return header;
     }
 
+    public uint GetScale(uint trackId) => _tracks[trackId].Scale;
+
+    // For each run of a header written by GetHeader: its track, its length in track units, and where its last
+    // sample's duration is, so the track can be stretched to meet the next piece of a joined clip.
+    public IEnumerable<(uint TrackId, long Units, int LastDuration)> GetRunTimes(byte[] header, Fragment fragment)
+    {
+        foreach (var run in fragment.Runs)
+        {
+            var count = run.Count == 0 ? 0 : (int)Read32(header, run.Box + 12);
+            if (count == 0)
+            {
+                continue;
+            }
+
+            long units = 0;
+            for (var i = 0; i < count; i++)
+            {
+                units += Read32(header, run.SampleOffset + i * 16);
+            }
+
+            yield return (Read32(header, run.Header + 4), units, run.SampleOffset + (count - 1) * 16);
+        }
+    }
+
     private int FindClipStart(Fragment fragment, Run run) =>
         Read32(fragment.Header, run.Header + 4) == _videoTrack
             ? fragment.KeyframeIndex

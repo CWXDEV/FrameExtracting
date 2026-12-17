@@ -12,6 +12,7 @@ namespace FrameExtracting.App.Recording;
 
 internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisposable
 {
+    private const long MaximumNativeLogBytes = 10 * 1024 * 1024;
     private readonly WindowsForegroundWindow _foreground = new();
     private readonly bool _supportsAv1;
 
@@ -246,6 +247,12 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
 
         return new RecorderOptions
         {
+            LogOptions = new LogOptions
+            {
+                IsLogEnabled = true,
+                LogSeverityLevel = ScreenRecorderLib.LogLevel.Info,
+                LogFilePath = PrepareNativeLog()
+            },
             SourceOptions = new SourceOptions { RecordingSources = { source } },
             AudioOptions = audio,
             OutputOptions = new OutputOptions
@@ -269,6 +276,27 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
                 IsThrottlingDisabled = false
             }
         };
+    }
+
+    // The capture library appends to its log without limit, so keep one older log beside the current one
+    // and check its size whenever a capture starts.
+    private static string PrepareNativeLog()
+    {
+        var path = Path.Combine(AppLog.Folder, "capture.log");
+        try
+        {
+            Directory.CreateDirectory(AppLog.Folder);
+            if (new FileInfo(path) is { Exists: true, Length: > MaximumNativeLogBytes })
+            {
+                File.Move(path, Path.ChangeExtension(path, ".old.log"), overwrite: true);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning("Could not rotate the capture log: {0}", error.Message);
+        }
+
+        return path;
     }
 
     private sealed class Av1VideoEncoder : IVideoEncoder

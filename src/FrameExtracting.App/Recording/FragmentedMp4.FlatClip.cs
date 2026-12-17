@@ -143,6 +143,31 @@ internal sealed partial class FragmentedMp4
             return checked((uint)(_output.Position - start));
         }
 
+        // Joined pieces each end their audio and video at slightly different times. Holding the last video frame or
+        // leaving a gap after the last audio frame keeps the next piece's audio in step with its video.
+        public void AlignTracks()
+        {
+            var ends = _tables.Where(pair => pair.Value.Samples.Count > 0).ToDictionary(pair => pair.Key,
+                pair => (long)((decimal)pair.Value.Duration * TimeSpan.TicksPerSecond / _source._tracks[pair.Key].Scale));
+            if (ends.Count < 2)
+            {
+                return;
+            }
+
+            var end = ends.Values.Max();
+            foreach (var (trackId, ticks) in ends)
+            {
+                var table = _tables[trackId];
+                var units = (ulong)((decimal)(end - ticks) * _source._tracks[trackId].Scale / TimeSpan.TicksPerSecond);
+                if (units > 0)
+                {
+                    var last = table.Samples[^1];
+                    table.Samples[^1] = last with { Duration = checked(last.Duration + (uint)units) };
+                    table.Duration += units;
+                }
+            }
+        }
+
         public void Finish()
         {
             var movie = Boxes(_initialization, 0, _initialization.Length).Single(box => box.Type == "moov");

@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -205,8 +206,21 @@ internal sealed class ReplayBuffer : IAsyncDisposable
                 }
 
                 uint sequence = 0;
+                var ends = new Dictionary<uint, TrackEnd>();
                 foreach (var snapshot in snapshots)
                 {
+                    if (!ReferenceEquals(snapshot, first))
+                    {
+                        if (flat is not null)
+                        {
+                            flat.AlignTracks();
+                        }
+                        else
+                        {
+                            AlignTracks(file, first.Muxer, ends);
+                        }
+                    }
+
                     for (var index = 0; index < snapshot.Entries.Length; index++)
                     {
                         var entry = snapshot.Entries[index];
@@ -217,7 +231,15 @@ internal sealed class ReplayBuffer : IAsyncDisposable
                             continue;
                         }
 
-                        file.Write(snapshot.Muxer.GetHeader(entry.Fragment, file.Position, ++sequence, index == 0));
+                        var header = snapshot.Muxer.GetHeader(entry.Fragment, file.Position, ++sequence, index == 0);
+                        foreach (var (trackId, units, lastDuration) in snapshot.Muxer.GetRunTimes(header, entry.Fragment))
+                        {
+                            var end = ends.TryGetValue(trackId, out var known) ? known : ends[trackId] = new TrackEnd();
+                            end.Units += units;
+                            end.LastDuration = file.Position + lastDuration;
+                        }
+
+                        file.Write(header);
                         UsePayload(entry, file, static (payload, output) => output.Write(payload));
                     }
                 }
@@ -232,6 +254,44 @@ internal sealed class ReplayBuffer : IAsyncDisposable
             Delete(partial);
             throw;
         }
+    }
+
+    private sealed class TrackEnd
+    {
+        public long Units { get; set; }
+        public long LastDuration { get; set; }
+    }
+
+    // Joined pieces each end their audio and video at slightly different times, and fragments carry no start times,
+    // so stretch the last sample of the shorter tracks to keep the next piece's audio in step with its video.
+    private static void AlignTracks(Stream file, FragmentedMp4 muxer, Dictionary<uint, TrackEnd> ends)
+    {
+        if (ends.Count < 2)
+        {
+            return;
+        }
+
+        var end = ends.Max(pair => (long)((decimal)pair.Value.Units * TimeSpan.TicksPerSecond / muxer.GetScale(pair.Key)));
+        var position = file.Position;
+        Span<byte> field = stackalloc byte[4];
+        foreach (var (trackId, track) in ends)
+        {
+            var scale = muxer.GetScale(trackId);
+            var units = (long)((decimal)end * scale / TimeSpan.TicksPerSecond) - track.Units;
+            if (units <= 0)
+            {
+                continue;
+            }
+
+            file.Position = track.LastDuration;
+            file.ReadExactly(field);
+            BinaryPrimitives.WriteUInt32BigEndian(field, checked(BinaryPrimitives.ReadUInt32BigEndian(field) + (uint)units));
+            file.Position = track.LastDuration;
+            file.Write(field);
+            track.Units += units;
+        }
+
+        file.Position = position;
     }
 
     private static void UsePayload<TState>(Entry entry, TState state, ReadOnlySpanAction<byte, TState> use)

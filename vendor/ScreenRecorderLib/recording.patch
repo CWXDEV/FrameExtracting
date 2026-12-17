@@ -153,10 +153,27 @@ index f3954e2..11a48bb 100644
  
  	public interface class IVideoEncoder {
 diff --git a/ScreenRecorderLibNative/AudioManager.cpp b/ScreenRecorderLibNative/AudioManager.cpp
-index b0f86fe..0903b72 100644
+index b0f86fe..f72e712 100644
 --- a/ScreenRecorderLibNative/AudioManager.cpp
 +++ b/ScreenRecorderLibNative/AudioManager.cpp
-@@ -281,6 +281,9 @@ FRAME_AUDIO_DATA *AudioManager::GrabAudioSamples()
+@@ -151,7 +151,7 @@ HRESULT AudioManager::StopOptionsChangeListenerThread()
+ HRESULT AudioManager::StartDeviceCapture(WASAPICapture *pCapture) {
+ 	HRESULT hr = pCapture->StartCapture();
+ 	if (hr == S_OK) {
+-		LOG_INFO(L"Started audio capture on %s", pCapture->GetDeviceFriendlyName().c_str());
++		LOG_INFO(L"Started audio capture on %ls", pCapture->GetDeviceFriendlyName().c_str());
+ 	}
+ 	else if (hr == S_FALSE) {
+ 		LOG_DEBUG(L"Audio capture on %s is already running", pCapture->GetDeviceFriendlyName().c_str());
+@@ -268,6 +268,7 @@ FRAME_AUDIO_DATA *AudioManager::GrabAudioSamples()
+ 		}
+ 	}
+ 
++	DropLateAudio();
+ 	FRAME_AUDIO_DATA *audioData = MixAudioSamples(audioSamples);
+ 	audioData->QpcTimestamp = qpcTimestamp;
+ 	size_t unpaddedAudioSize = audioData->Data.size();
+@@ -281,9 +282,32 @@ FRAME_AUDIO_DATA *AudioManager::GrabAudioSamples()
  			LOG_DEBUG("Padded audio with %lu/%lu bytes", audioData->Info->PaddedBytes, audioData->Data.size())
  		}
  	}
@@ -166,7 +183,30 @@ index b0f86fe..0903b72 100644
  	return audioData;
  }
  
-@@ -349,13 +352,16 @@ FRAME_AUDIO_DATA *AudioManager::MixAudioSamples(_In_ std::map<WASAPICapture *, s
++// Each grab takes the same duration from every source, so audio a source delivers late (after a stall, or because its
++// clock runs fast) would otherwise stay queued and play late for the rest of the recording.
++void AudioManager::DropLateAudio()
++{
++	const INT64 frameDuration = static_cast<INT64>(m_TimelineManager->GetCurrentVideoFrameDuration());
++	if (frameDuration <= 0) {
++		return;
++	}
++	const INT64 maxQueued = 2 * frameDuration + 50 * 10'000;
++	for each (WASAPICapture * capture in m_AudioCaptures)
++	{
++		if (IsAudioCaptureActive(capture) && !capture->NeedSync()) {
++			UINT64 dropped = capture->DropLateAudio(maxQueued, frameDuration);
++			if (dropped > 0) {
++				LOG_INFO(L"Dropped %llu ms of late audio on %ls", dropped / 10'000, capture->GetDeviceFriendlyName().c_str());
++			}
++		}
++	}
++}
++
+ INT64 AudioManager::GetNextAudioSampleDuration()
+ {
+ 	INT64 lowestDuration100Nanos = 0;
+@@ -349,13 +373,16 @@ FRAME_AUDIO_DATA *AudioManager::MixAudioSamples(_In_ std::map<WASAPICapture *, s
  			capture->GetAudioCaptureSource()->ID,
  			reinterpret_cast<const short *>(data.data()),
  			data.size() / 2,
@@ -184,7 +224,7 @@ index b0f86fe..0903b72 100644
  	std::vector<float> streamPeak(streamCount, 0.0f);
  	std::map<std::wstring, std::vector<BYTE>> sourceDataMap{};
  
-@@ -379,7 +385,7 @@ FRAME_AUDIO_DATA *AudioManager::MixAudioSamples(_In_ std::map<WASAPICapture *, s
+@@ -379,7 +406,7 @@ FRAME_AUDIO_DATA *AudioManager::MixAudioSamples(_In_ std::map<WASAPICapture *, s
  			if (GetAudioOptions()->IsAudioDataPreviewEnabled()) {
  				sourceSamples[i] += ClampSample(sample);
  			}
@@ -193,7 +233,7 @@ index b0f86fe..0903b72 100644
  		}
  		streamPeak[s] = peak;
  	}
-@@ -400,6 +406,18 @@ FRAME_AUDIO_DATA *AudioManager::MixAudioSamples(_In_ std::map<WASAPICapture *, s
+@@ -400,6 +427,18 @@ FRAME_AUDIO_DATA *AudioManager::MixAudioSamples(_In_ std::map<WASAPICapture *, s
  		outputSamples[i] = ClampSample(sample);
  	}
  
@@ -212,7 +252,7 @@ index b0f86fe..0903b72 100644
  	FRAME_AUDIO_INFO *info = new FRAME_AUDIO_INFO();
  	info->Gain = maxMasterGain;
  	info->Sources.reserve(streamCount);
-@@ -414,6 +432,7 @@ FRAME_AUDIO_DATA *AudioManager::MixAudioSamples(_In_ std::map<WASAPICapture *, s
+@@ -414,6 +453,7 @@ FRAME_AUDIO_DATA *AudioManager::MixAudioSamples(_In_ std::map<WASAPICapture *, s
  		info->Sources.push_back(source);
  	}
  	FRAME_AUDIO_DATA *data = new FRAME_AUDIO_DATA(output, info, 0);
@@ -221,7 +261,7 @@ index b0f86fe..0903b72 100644
  }
  
 diff --git a/ScreenRecorderLibNative/AudioManager.h b/ScreenRecorderLibNative/AudioManager.h
-index d7ef5e7..0807c0a 100644
+index d7ef5e7..7f4b1c4 100644
 --- a/ScreenRecorderLibNative/AudioManager.h
 +++ b/ScreenRecorderLibNative/AudioManager.h
 @@ -22,6 +22,7 @@ private:
@@ -232,6 +272,14 @@ index d7ef5e7..0807c0a 100644
  	};
  
  	bool const IsAnyAudioCapturesActive();
+@@ -47,6 +48,7 @@ private:
+ 	HRESULT StopOptionsChangeListenerThread();
+ 
+ 	INT64 GetNextAudioSampleDuration();
++	void DropLateAudio();
+ 	std::vector<BYTE> DownmixToMono(_In_ const std::vector<BYTE> &data, _In_ int inputChannels, _In_ int outputChannels, _In_ UINT32 channelToCopy);
+ 	FRAME_AUDIO_DATA *MixAudioSamples(_In_ std::map<WASAPICapture *, std::vector<BYTE>> &audioSamples);
+ 	short ClampSample(float sample);
 diff --git a/ScreenRecorderLibNative/CommonTypes.h b/ScreenRecorderLibNative/CommonTypes.h
 index 1d61131..b866555 100644
 --- a/ScreenRecorderLibNative/CommonTypes.h
@@ -933,6 +981,286 @@ index a4737b8..36a97b4 100644
 -}
 \ No newline at end of file
 +}
+diff --git a/ScreenRecorderLibNative/WASAPICapture.cpp b/ScreenRecorderLibNative/WASAPICapture.cpp
+index 2078ddf..730fcf9 100644
+--- a/ScreenRecorderLibNative/WASAPICapture.cpp
++++ b/ScreenRecorderLibNative/WASAPICapture.cpp
+@@ -495,7 +495,7 @@ HRESULT WASAPICapture::StartCaptureLoop(
+ 		bool bDone = false;
+ 		bool bFirstPacket = true;
+ 		UINT64 nLastDevicePosition = 0;
+-		UINT32 nLastPassWithAudio = 0;
++		ULONGLONG nLastAudioTick = 0;
+ 		for (UINT32 nPasses = 0; !bDone; nPasses++) {
+ 			// drain data while it is available
+ 			UINT32 nNextPacketSize;
+@@ -539,16 +539,11 @@ HRESULT WASAPICapture::StartCaptureLoop(
+ 						LOG_DEBUG(L"Probably spurious glitch reported on first packet on %ls", GetDeviceFriendlyName().c_str());
+ 					}
+ 					else {
+-						LOG_DEBUG(L"IAudioCaptureClient::GetBuffer set flags to 0x%08x on pass %u after %u frames on %ls", dwFlags, nPasses, nFrames, GetDeviceFriendlyName().c_str());
++						LOG_INFO(L"IAudioCaptureClient::GetBuffer set flags to 0x%08x on pass %u after %u frames on %ls", dwFlags, nPasses, nFrames, GetDeviceFriendlyName().c_str());
+ 						isDiscontinuity = true;
+ 					}
+ 				}
+-				else if ((dwFlags & AUDCLNT_BUFFERFLAGS_SILENT) != 0) {
+-					//Captured data should be replaced with silence as according to https://docs.microsoft.com/en-us/windows/win32/coreaudio/capturing-a-stream
+-					LOG_DEBUG(L"IAudioCaptureClient::GetBuffer set flags to 0x%08x on pass %u after %u frames on %ls", dwFlags, nPasses, nFrames, GetDeviceFriendlyName().c_str());
+-					memset(pData, 0, sizeof(pData));
+-				}
+-				else if (0 != dwFlags) {
++				else if (0 != dwFlags && (dwFlags & AUDCLNT_BUFFERFLAGS_SILENT) == 0) {
+ 					LOG_DEBUG(L"IAudioCaptureClient::GetBuffer set flags to 0x%08x on pass %u after %u frames on %ls", dwFlags, nPasses, nFrames, GetDeviceFriendlyName().c_str());
+ 				}
+ 
+@@ -560,11 +555,17 @@ HRESULT WASAPICapture::StartCaptureLoop(
+ 					continue; // exits loop
+ 				}
+ 				else {
+-					nLastPassWithAudio = nPasses;
++					nLastAudioTick = GetTickCount64();
+ 				}
+ 
+ 				UINT32 size = nNumFramesToRead * nBlockAlign;
+-				memcpy_s(bufferData.get(), bufferByteCount, pData, size);
++				if ((dwFlags & AUDCLNT_BUFFERFLAGS_SILENT) != 0) {
++					// The buffer content is undefined for silent packets: https://learn.microsoft.com/windows/win32/coreaudio/capturing-a-stream
++					memset(bufferData.get(), 0, (std::min)(static_cast<size_t>(size), static_cast<size_t>(bufferByteCount)));
++				}
++				else {
++					memcpy_s(bufferData.get(), bufferByteCount, pData, size);
++				}
+ 
+ 				hr = pAudioCaptureClient->ReleaseBuffer(nNumFramesToRead);
+ 				if (FAILED(hr)) {
+@@ -582,7 +583,7 @@ HRESULT WASAPICapture::StartCaptureLoop(
+ 						UINT32 byteDiff = frameDiff * nBlockAlign;
+ 						recordedBytes.insert(recordedBytes.begin(), byteDiff, 0);
+ 						nNumFramesToRead += frameDiff;
+-						LOG_DEBUG(L"Discontinuity detected, padded audio bytes with %lu bytes of silence on %ls", byteDiff, GetDeviceFriendlyName().c_str());
++						LOG_INFO(L"Discontinuity detected, padded audio bytes with %lu bytes of silence on %ls", byteDiff, GetDeviceFriendlyName().c_str());
+ 					}
+ 				}
+ #pragma warning(disable: 26110)
+@@ -602,12 +603,7 @@ HRESULT WASAPICapture::StartCaptureLoop(
+ 				continue; // exits loop
+ 			}
+ 
+-			if (nNextPacketSize == 0 && nLastPassWithAudio == 0 || std::max(0u, nPasses - nLastPassWithAudio) > 3) {
+-				m_IsSilent.store(true);
+-			}
+-			else {
+-				m_IsSilent.store(false);
+-			}
++			m_IsSilent.store(nLastAudioTick == 0 || GetTickCount64() - nLastAudioTick > SILENT_AFTER_MILLIS);
+ 
+ 			dwWaitResult = WaitForMultipleObjects(ARRAYSIZE(waitArray), waitArray, FALSE, 5000);
+ 
+@@ -716,6 +712,12 @@ std::vector<BYTE> WASAPICapture::GetRecordedBytesByFrameCount(UINT32 requestedFr
+ }
+ 
+ HRESULT WASAPICapture::StartCapture()
++{
++	m_IsStopped.store(false);
++	return StartCaptureInternal();
++}
++
++HRESULT WASAPICapture::StartCaptureInternal()
+ {
+ 	const std::lock_guard<std::mutex> lock(m_TaskWrapperImpl->m_Mutex);
+ 	if (m_IsCapturing.load()) {
+@@ -725,20 +727,32 @@ HRESULT WASAPICapture::StartCapture()
+ 	if (m_IsOffline.load()) {
+ 		return E_ABORT;
+ 	}
++	if (m_TaskWrapperImpl->m_CaptureThread.joinable()) {
++		SetEvent(m_CaptureStopEvent);
++		m_TaskWrapperImpl->m_CaptureThread.join();
++	}
++	if (m_NeedsNewClient.exchange(false) && m_AudioClientContext) {
++		// A stopped or invalidated client can't be restarted on another device, so open the device again.
++		m_AudioClientContext.reset();
++		m_Resampler.reset();
++	}
+ 	if (!m_AudioClientContext) {
+ 		HRESULT hr = Initialize(m_DeviceName, m_Kind);
+ 		if (FAILED(hr)) {
++			LOG_WARN(L"Could not open audio device %ls: hr = 0x%08x", GetDeviceFriendlyName().c_str(), hr);
++			m_NeedsNewClient.store(true);
+ 			if (hr == E_NOTFOUND) {
+ 				SetOffline(true);
+ 			}
++			else {
++				SetEvent(m_CaptureReconnectEvent);
++			}
+ 			return hr;
+ 		}
++		LOG_INFO(L"Opened audio device %ls", GetDeviceFriendlyName().c_str());
++		// Queued audio is in the old device's format.
+ 		m_RecordedAudioPackets.clear();
+ 	}
+-	if (m_TaskWrapperImpl->m_CaptureThread.joinable()) {
+-		SetEvent(m_CaptureStopEvent);
+-		m_TaskWrapperImpl->m_CaptureThread.join();
+-	}
+ 
+ 	ResetEvent(m_CaptureRestartEvent);
+ 	ResetEvent(m_CaptureStopEvent);
+@@ -781,6 +795,8 @@ HRESULT WASAPICapture::StartCapture()
+ 		bool isRestart = WaitForSingleObjectEx(m_CaptureRestartEvent, 0, FALSE) == WAIT_OBJECT_0;
+ 
+ 		if (!isStop || isRestart) {
++			LOG_WARN(L"Audio capture on %ls ended (hr = 0x%08x), reconnecting", GetDeviceFriendlyName().c_str(), hr);
++			m_NeedsNewClient.store(true);
+ 			SetEvent(m_CaptureReconnectEvent);
+ 		}
+ 		SetEvent(m_CaptureStopEvent);
+@@ -806,6 +822,7 @@ HRESULT WASAPICapture::StartCapture()
+ 
+ HRESULT WASAPICapture::StopCapture()
+ {
++	m_IsStopped.store(true);
+ 	SetEvent(m_CaptureStopEvent);
+ 	try
+ 	{
+@@ -887,9 +904,8 @@ void WASAPICapture::SetDefaultDevice(EDataFlow flow, ERole role, LPCWSTR id)
+ 	if (!m_IsDefaultDevice)
+ 		return;
+ 
+-	const EDataFlow expectedFlow = m_Flow;
+-	const ERole expectedRole = (expectedFlow == eCapture) ? eCommunications : eConsole;
+-	if (flow != expectedFlow || role != expectedRole)
++	// GetDefaultAudioDevice opens the eConsole default, so follow that role for both flows.
++	if (flow != m_Flow || role != eConsole)
+ 		return;
+ 
+ 	if (id) {
+@@ -902,9 +918,54 @@ void WASAPICapture::SetDefaultDevice(EDataFlow flow, ERole role, LPCWSTR id)
+ 			return;
+ 		m_DefaultDeviceName.clear();
+ 	}
++	LOG_INFO(L"Default audio device changed from %ls", GetDeviceFriendlyName().c_str());
++	m_NeedsNewClient.store(true);
+ 	SetOffline(false);
+-	LOG_INFO("WASAPI: Default %s device changed", GetDeviceFriendlyName().c_str());
+ 	SetEvent(m_CaptureRestartEvent);
++	if (!m_IsCapturing.load()) {
++		SetEvent(m_CaptureReconnectEvent);
++	}
++}
++
++void WASAPICapture::RequestReconnect() {
++	if (!m_IsCapturing.load()) {
++		m_NeedsNewClient.store(true);
++		SetEvent(m_CaptureReconnectEvent);
++	}
++}
++
++UINT64 WASAPICapture::DropLateAudio(INT64 maxQueued100Nanos, INT64 target100Nanos)
++{
++	const std::lock_guard<std::mutex> lock(m_TaskWrapperImpl->m_Mutex);
++	const UINT32 frameBytes = m_InputFormat.FrameBytes();
++	if (frameBytes == 0 || m_InputFormat.sampleRate == 0) {
++		return 0;
++	}
++	UINT64 queued = 0;
++	for (const AudioPacket &packet : m_RecordedAudioPackets) {
++		queued += packet.data.size() / frameBytes;
++	}
++	const UINT64 maxFrames = static_cast<UINT64>(maxQueued100Nanos) * m_InputFormat.sampleRate / 10'000'000;
++	if (queued <= maxFrames) {
++		return 0;
++	}
++	const UINT64 targetFrames = static_cast<UINT64>(max(0ll, target100Nanos)) * m_InputFormat.sampleRate / 10'000'000;
++	UINT64 toDrop = queued - min(queued, targetFrames);
++	const UINT64 dropped = toDrop;
++	while (toDrop > 0 && !m_RecordedAudioPackets.empty()) {
++		AudioPacket &packet = m_RecordedAudioPackets.front();
++		const UINT64 packetFrames = packet.data.size() / frameBytes;
++		if (packetFrames <= toDrop) {
++			toDrop -= packetFrames;
++			m_RecordedAudioPackets.pop_front();
++		}
++		else {
++			packet.data.erase(packet.data.begin(), packet.data.begin() + static_cast<size_t>(toDrop * frameBytes));
++			packet.frameCount -= static_cast<UINT32>(toDrop);
++			toDrop = 0;
++		}
++	}
++	return (dropped * 10'000'000) / m_InputFormat.sampleRate;
+ }
+ 
+ void WASAPICapture::SetOffline(bool isOffline) {
+@@ -948,7 +1009,9 @@ HRESULT WASAPICapture::ReconnectThreadLoop() {
+ 			}
+ 			case WAIT_OBJECT_0 + 1: {
+ 				m_RetryWait.Wait();
+-				StartCapture();
++				if (!m_IsStopped.load()) {
++					StartCaptureInternal();
++				}
+ 				break;
+ 			}
+ 		}
+diff --git a/ScreenRecorderLibNative/WASAPICapture.h b/ScreenRecorderLibNative/WASAPICapture.h
+index 4d6b208..e98fad5 100644
+--- a/ScreenRecorderLibNative/WASAPICapture.h
++++ b/ScreenRecorderLibNative/WASAPICapture.h
+@@ -62,6 +62,10 @@ public:
+ 	HRESULT ResumeCapture();
+ 	void SetDefaultDevice(EDataFlow flow, ERole role, LPCWSTR id);
+ 	void SetOffline(bool isOffline);
++	// Asks the reconnect thread to open the device again, for example after it came back.
++	void RequestReconnect();
++	// Drops the oldest queued audio when more than maxQueued100Nanos is left, keeping target100Nanos.
++	UINT64 DropLateAudio(INT64 maxQueued100Nanos, INT64 target100Nanos);
+ 	inline EDataFlow GetFlow() const { return m_Flow; }
+ 	inline std::wstring GetDeviceFriendlyName() const { return m_DeviceFriendlyName; }
+ 	inline std::wstring GetDeviceName() const { return m_DeviceName; }
+@@ -72,6 +76,8 @@ public:
+ 
+ private:
+ 	const long AUDIO_CLIENT_BUFFER_100_NS = 200 * 10000;
++	// A source counts as silent only after this long without packets, so brief device stalls don't drop it from the mix.
++	static constexpr ULONGLONG SILENT_AFTER_MILLIS = 100;
+ 	HRESULT GetWaveFormat(
+ 		_In_ AudioClientKind kind,
+ 		_In_ CComPtr<IAudioClient> client,
+@@ -118,6 +124,11 @@ private:
+ 	std::atomic<bool> m_IsPaused = false;
+ 	std::atomic<bool> m_IsCapturing = false;
+ 	std::atomic<bool> m_IsOffline = false;
++	// Set when the capture loop ended unexpectedly or the default device changed, so the client is recreated.
++	std::atomic<bool> m_NeedsNewClient = false;
++	// Set by StopCapture, so device notifications don't restart a capture the recorder stopped.
++	std::atomic<bool> m_IsStopped = false;
++	HRESULT StartCaptureInternal();
+ 	std::deque<AudioPacket> m_RecordedAudioPackets = {};
+ 	HANDLE m_CaptureStartedEvent = nullptr;
+ 	HANDLE m_CaptureStopEvent = nullptr;
+diff --git a/ScreenRecorderLibNative/WASAPINotify.cpp b/ScreenRecorderLibNative/WASAPINotify.cpp
+index e1dcaa3..3d313e9 100644
+--- a/ScreenRecorderLibNative/WASAPINotify.cpp
++++ b/ScreenRecorderLibNative/WASAPINotify.cpp
+@@ -90,7 +90,8 @@ HRESULT STDMETHODCALLTYPE WASAPINotify::OnDeviceAdded(LPCWSTR pwstrDeviceId)
+ 	GetAudioDeviceFlow(pMMDevice, &flow);
+ 	if (flow == m_CaptureClient->GetFlow()) {
+ 		m_CaptureClient->SetOffline(false);
+-		m_CaptureClient->StartCapture();
++		// Don't open the device on the notification thread: the reconnect thread does it.
++		m_CaptureClient->RequestReconnect();
+ 		LOG_DEBUG(L"Added audio device %s", deviceName);
+ 	}
+ 	return S_OK;
+@@ -130,7 +131,7 @@ HRESULT STDMETHODCALLTYPE WASAPINotify::OnDeviceStateChanged(LPCWSTR pwstrDevice
+ 				state = L"ACTIVE";
+ 				if (pwstrDeviceId == m_CaptureClient->GetDeviceName()) {
+ 					m_CaptureClient->SetOffline(false);
+-					m_CaptureClient->StartCapture();
++					m_CaptureClient->RequestReconnect();
+ 				}
+ 				break;
+ 			case DEVICE_STATE_DISABLED:
 diff --git a/ScreenRecorderLibNative/WindowsGraphicsCapture.cpp b/ScreenRecorderLibNative/WindowsGraphicsCapture.cpp
 index d80deec..525c567 100644
 --- a/ScreenRecorderLibNative/WindowsGraphicsCapture.cpp
