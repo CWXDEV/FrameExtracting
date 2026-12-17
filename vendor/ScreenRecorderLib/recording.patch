@@ -628,8 +628,22 @@ index 0000000..b88bc90
 +}
 +}
 +
+diff --git a/ScreenRecorderLibNative/MouseManager.cpp b/ScreenRecorderLibNative/MouseManager.cpp
+index 9a8687e..2ad070f 100644
+--- a/ScreenRecorderLibNative/MouseManager.cpp
++++ b/ScreenRecorderLibNative/MouseManager.cpp
+@@ -940,7 +940,8 @@ HRESULT MouseManager::GetMouse(_Inout_ PTR_INFO *pPtrInfo, _In_ bool getShapeBuf
+ 	ICONINFO iconInfo = { 0 };
+ 	if (!cursorInfo.hCursor || !GetIconInfo(cursorInfo.hCursor, &iconInfo)) {
+ 		DWORD dwErr = GetLastError();
+-		LOG_ERROR(L"GetIconInfo failed: last error = %u", dwErr);
++		// A hidden cursor has no icon, which games do constantly.
++		LOG_DEBUG(L"GetIconInfo failed: last error = %u", dwErr);
+ 		return E_FAIL;
+ 	}
+ 	bool isVisible = cursorInfo.flags == CURSOR_SHOWING;
 diff --git a/ScreenRecorderLibNative/OutputManager.cpp b/ScreenRecorderLibNative/OutputManager.cpp
-index 6ec1164..dc4ec6a 100644
+index 6ec1164..eb0bd3f 100644
 --- a/ScreenRecorderLibNative/OutputManager.cpp
 +++ b/ScreenRecorderLibNative/OutputManager.cpp
 @@ -1,8 +1,11 @@
@@ -684,7 +698,7 @@ index 6ec1164..dc4ec6a 100644
  			if (FAILED(hr)) {
  				_com_error err(hr);
  				LOG_ERROR(L"Writing of audio sample with start pos %lld ms failed: %s", (HundredNanosToMillis(model.AudioStartPos)), err.ErrorMessage());
-@@ -414,17 +439,37 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
+@@ -414,17 +439,53 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
  
  	//Creates a streaming writer
  	CComPtr<IMFMediaSink> pMp4StreamSink = nullptr;
@@ -702,12 +716,28 @@ index 6ec1164..dc4ec6a 100644
 +	DWORD captureAudioStreamIndex = 2;
 +	bool hasCaptureAudioStream = false;
 +	if (pAudioMediaTypeOut && GetAudioOptions()->IsCaptureSeparateTrack()) {
++		// The sink writer addresses streams by index, but AddStreamSink takes a new identifier, and the MPEG-4 sinks
++		// already use 2 for their audio stream, so pick one past the highest identifier in use.
++		DWORD streamCount = 0;
++		DWORD captureAudioStreamId = 0;
++		RETURN_ON_BAD_HR(pMp4StreamSink->GetStreamSinkCount(&streamCount));
++		for (DWORD i = 0; i < streamCount; i++) {
++			CComPtr<IMFStreamSink> pStreamSink;
++			DWORD id = 0;
++			RETURN_ON_BAD_HR(pMp4StreamSink->GetStreamSinkByIndex(i, &pStreamSink));
++			RETURN_ON_BAD_HR(pStreamSink->GetIdentifier(&id));
++			captureAudioStreamId = max(captureAudioStreamId, id + 1);
++		}
++		captureAudioStreamIndex = streamCount;
 +		CComPtr<IMFStreamSink> pCaptureStreamSink;
-+		HRESULT addHr = pMp4StreamSink->AddStreamSink(captureAudioStreamIndex, pAudioMediaTypeOut, &pCaptureStreamSink);
++		HRESULT addHr = pMp4StreamSink->AddStreamSink(captureAudioStreamId, pAudioMediaTypeOut, &pCaptureStreamSink);
 +		hasCaptureAudioStream = SUCCEEDED(addHr);
 +		if (!hasCaptureAudioStream) {
 +			_com_error err(addHr);
 +			LOG_WARN(L"Could not add a separate capture audio track, mixing it into the main track instead: %s", err.ErrorMessage());
++		}
++		else {
++			LOG_INFO(L"Added a separate capture audio track (stream %u, id %u)", captureAudioStreamIndex, captureAudioStreamId);
 +		}
 +	}
  	pAudioMediaTypeOut.Release();
@@ -723,7 +753,7 @@ index 6ec1164..dc4ec6a 100644
  	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_MPEG4SINK_MOOV_BEFORE_MDAT, GetEncoderOptions()->IsFastStartEnabled()));
  	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_LOW_LATENCY, GetEncoderOptions()->IsLowLatencyModeEnabled()));
  	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, GetEncoderOptions()->IsThrottlingDisabled()));
-@@ -460,8 +505,13 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
+@@ -460,8 +521,13 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
  	RETURN_ON_BAD_HR(hr);
  	if (pAudioMediaTypeIn) {
  		RETURN_ON_BAD_HR(pSinkWriter->SetInputMediaType(audioStreamIndex, pAudioMediaTypeIn, nullptr));
@@ -737,7 +767,7 @@ index 6ec1164..dc4ec6a 100644
  	// Tell the sink writer to start accepting data.
  	RETURN_ON_BAD_HR(pSinkWriter->BeginWriting());
  
-@@ -470,9 +520,68 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
+@@ -470,9 +536,68 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
  	(*ppWriter)->AddRef();
  	*pVideoStreamIndex = videoStreamIndex;
  	*pAudioStreamIndex = audioStreamIndex;
@@ -806,7 +836,7 @@ index 6ec1164..dc4ec6a 100644
  HRESULT OutputManager::WriteFrameToVideo(_In_ INT64 frameStartPos, _In_ INT64 frameDuration, _In_ DWORD streamIndex, _In_ ID3D11Texture2D *pAcquiredDesktopImage)
  {
  	//The encoder works async, so the input frame has to be copied, else it can be overwritten before the encoder uses it. See issue #277.
-@@ -518,6 +627,7 @@ HRESULT OutputManager::WriteFrameToVideo(_In_ INT64 frameStartPos, _In_ INT64 fr
+@@ -518,6 +643,7 @@ HRESULT OutputManager::WriteFrameToVideo(_In_ INT64 frameStartPos, _In_ INT64 fr
  
  	if (SUCCEEDED(hr))
  	{
@@ -886,7 +916,7 @@ index 0f72681..b8f0269 100644
  			model.PaddedBytes = static_cast<int>(pAudioData->Info->PaddedBytes);
  		}
 diff --git a/ScreenRecorderLibNative/ScreenCaptureManager.cpp b/ScreenRecorderLibNative/ScreenCaptureManager.cpp
-index a4737b8..36a97b4 100644
+index a4737b8..89b1b18 100644
 --- a/ScreenRecorderLibNative/ScreenCaptureManager.cpp
 +++ b/ScreenRecorderLibNative/ScreenCaptureManager.cpp
 @@ -298,15 +298,18 @@ HRESULT ScreenCaptureManager::AcquireNextFrame(_In_  INT64 timeUntilNextFrame100
@@ -957,7 +987,17 @@ index a4737b8..36a97b4 100644
  			auto IsSourceOutputSizeChanged([&sourceOutputSize, &pSourceData, &frameSize](RECORDING_SOURCE *source) {
  				auto currentSize = source->OutputSize.value_or(frameSize);
  				return sourceOutputSize.cx != currentSize.cx
-@@ -1046,6 +1055,16 @@ Start:
+@@ -986,7 +995,8 @@ Start:
+ 					// Get mouse info
+ 					hr = pRecordingSourceCapture->GetMouse(pData->PtrInfo, pSourceData->FrameCoordinates, pSourceData->OffsetX, pSourceData->OffsetY);
+ 					if (FAILED(hr)) {
+-						LOG_ERROR("Failed to get mouse data");
++						// Expected whenever the foreground app hides the cursor, so keep it out of normal logs.
++						LOG_DEBUG("Failed to get mouse data");
+ 					}
+ 				}
+ 				else if (pData->PtrInfo) {
+@@ -1046,6 +1056,16 @@ Start:
  		}
  	}
  Exit:
@@ -974,7 +1014,7 @@ index a4737b8..36a97b4 100644
  	if (pData->ThreadResult) {
  		//E_ABORT is returned when the capture loop should be stopped, but the recording continue. On other errors, we check how to handle them.
  		if (hr == E_ABORT) {
-@@ -1419,4 +1438,4 @@ void ProcessCaptureHRESULT(_In_ HRESULT hr, _Inout_ CAPTURE_RESULT *pResult, _In
+@@ -1419,4 +1439,4 @@ void ProcessCaptureHRESULT(_In_ HRESULT hr, _Inout_ CAPTURE_RESULT *pResult, _In
  			pResult->Error = L"Unexpected error, aborting capture";
  			break;
  	}
