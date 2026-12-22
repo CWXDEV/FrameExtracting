@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using FrameExtracting.App.Recording.Replay;
@@ -38,33 +39,22 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
 
     public IReadOnlyList<CaptureSource> GetSources()
     {
-        var sources = new List<CaptureSource>
-        {
-            new("Active window", CaptureSourceKind.ActiveWindow, ""),
-            new("Desktop · main display", CaptureSourceKind.Desktop, "")
-        };
-        foreach (var display in Recorder.GetDisplays())
+        var sources = new List<CaptureSource> { new("Active window", CaptureSourceKind.ActiveWindow, "") };
+        var main = DisplayRecordingSource.MainMonitor?.DeviceName;
+        foreach (var display in Recorder.GetDisplays().OrderByDescending(display => display.DeviceName == main)
+            .ThenBy(display => GetDisplayNumber(display.DeviceName)))
         {
             var name = string.IsNullOrWhiteSpace(display.FriendlyName) ? display.DeviceName : display.FriendlyName;
-            var label = GetDisplayNumber(display.DeviceName) is { } number ? $"Display {number} · {name}" : $"Display · {name}";
+            var label = GetDisplayNumber(display.DeviceName) is { } number ? $"Desktop {number} · {name}" : $"Desktop · {name}";
             sources.Add(new CaptureSource(label, CaptureSourceKind.Display, display.DeviceName));
-        }
-
-        foreach (var window in Recorder.GetWindows())
-        {
-            if (!string.IsNullOrWhiteSpace(window.Title) && !window.IsMinmimized())
-            {
-                sources.Add(ToCaptureSource(window));
-            }
         }
 
         return sources;
     }
 
-    // The desktop is whichever display is the main one now, and the active window is the one in use now.
+    // The active window is the one in use now.
     private CaptureSource ResolveSource(CaptureSource source) => source.Kind switch
     {
-        CaptureSourceKind.Desktop => new CaptureSource(source.Name, CaptureSourceKind.Display, GetMainDisplayName()),
         CaptureSourceKind.ActiveWindow => WindowsForegroundWindow.GetMainWindow(_foreground.GetTarget()) is { } window
             ? new CaptureSource(source.Name, CaptureSourceKind.Window, window.Handle.ToString(CultureInfo.InvariantCulture))
             : throw new InvalidOperationException("Click the window you want to record first."),
@@ -79,9 +69,6 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
             int.TryParse(deviceName.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
             ? number : null;
     }
-
-    private static CaptureSource ToCaptureSource(RecordableWindow window) =>
-        new($"Window · {window.Title}", CaptureSourceKind.Window, window.Handle.ToString(CultureInfo.InvariantCulture));
 
     public void Dispose() => _foreground.Dispose();
 
@@ -138,9 +125,6 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
 
         return "unknown";
     }
-
-    private static string GetMainDisplayName() => DisplayRecordingSource.MainMonitor?.DeviceName
-        ?? throw new InvalidOperationException("No display is available for desktop capture.");
 
     private static DisplayRecordingSource CreateDisplaySource(string deviceName) => new(deviceName)
     {

@@ -8,7 +8,7 @@ namespace FrameExtracting.App;
 internal sealed record CaptureSourcePreference(CaptureSourceKind Kind, string Key)
 {
     public static CaptureSourcePreference FromSource(CaptureSource source) =>
-        new(source.Kind, source.Kind == CaptureSourceKind.Window ? source.Name : source.Id);
+        new(source.Kind, source.Id);
 }
 
 internal sealed record CapturePreferences

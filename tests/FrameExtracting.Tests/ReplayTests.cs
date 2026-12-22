@@ -209,7 +209,7 @@ public sealed class ReplayTests : IDisposable
     [InlineData(1366, 768, true, nameof(VideoCodec.Av1), 1360, 768)]
     public void VideoHasTheShapeOfItsSource(int width, int height, bool sourceResolution, string codec, int videoWidth, int videoHeight)
     {
-        var options = new RecordingOptions(new CaptureSource("", CaptureSourceKind.Desktop, ""), 60, true, false,
+        var options = new RecordingOptions(new CaptureSource("", CaptureSourceKind.Display, ""), 60, true, false,
             Enum.Parse<VideoCodec>(codec), sourceResolution);
         Assert.Equal((videoWidth, videoHeight), options.GetVideoSize(width, height));
     }

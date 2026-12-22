@@ -1,6 +1,6 @@
 # FrameExtracting
 
-FrameExtracting is a native desktop screen recorder in development using C#, .NET 11, and Avalonia XAML. The Windows 11 x64 prototype records a selected display or window and saves instant replays as MP4 at up to 60 fps. It captures desktop audio by default and supports an optional microphone. The Linux x64 desktop preview opens the app without capture or instant replay. macOS support is planned.
+FrameExtracting is a native desktop screen recorder in development using C#, .NET 11, and Avalonia XAML. The Windows 11 x64 prototype records a monitor or the active window and saves instant replays as MP4 at up to 60 fps. It captures desktop audio by default and supports an optional microphone. The Linux x64 desktop preview opens the app without capture or instant replay. macOS support is planned.
 
 ## Downloads and releases
 
@@ -29,7 +29,7 @@ On Windows 11 x64, select a capture source and an output folder, then use **Star
 
 - **Source resolution** uses the display or window's pixel dimensions at the start of capture. AV1 can round the width down by up to seven pixels to keep the encoder's padding out of the video. **1080p** scales larger sources down to 1080 pixels on the short side and keeps their shape, so a 5120×1440 display becomes 3840×1080. The video keeps its size once capture starts. A window that changes shape after that gets black bars.
 - Window capture uses the client area, excluding the Windows title bar and frame.
-- **Desktop** records the whole main display, so you can switch, move and resize windows freely. Everything on that display ends up in the video, including notifications and other apps. Pick a named display or window to capture that instead.
+- **Desktop 1**, **Desktop 2** and so on record a whole monitor, with the number Windows shows in Display settings and the main monitor first. You can switch, move and resize windows freely. Everything on that monitor ends up in the video, including notifications and other apps.
 - **Active window** is the default capture source. It captures only the window you are using, at its own size. A recording stays with the window that is active when it starts. A replay moves along: as soon as you switch to another window, it drops the footage so far and starts over at the new window's size, so save before you switch. Resizing the window also starts over. Alt+Tab itself, the Start menu, the taskbar and the empty desktop do not count as a switch.
 - Choose **H.264**, **HEVC (H.265)**, or **AV1** under **Video codec** before starting a manual recording or enabling replay. Both use this setting. AV1 appears on Windows 11 25H2 or later when the driver exposes a Media Foundation hardware AV1 encoder.
 - **Video bitrate** sets the encoder target from 1 to 200 Mb/s for recordings and replays. The default is 12 Mb/s.
@@ -80,7 +80,7 @@ Replay defaults to 30 seconds. A clip has exactly the chosen length, or less whe
 
 ## First release scope
 
-- Start and stop recording from a button, tray menu, or global shortcut. Save H.264, HEVC, or hardware AV1 MP4 from the desktop, a display, or a selected window, with desktop audio and an optional microphone.
+- Start and stop recording from a button, tray menu, or global shortcut. Save H.264, HEVC, or hardware AV1 MP4 from a monitor or the active window, with desktop audio and an optional microphone.
 - Save the last N seconds while replay is armed. Default to 30 seconds and show the amount available as the buffer fills.
 - Choose RAM or disk for the encoded replay buffer. Choose the cache folder in disk mode and the finished clips folder independently.
 - Use hardware encoding and run a single capture session at a time. Bound frame queues and drop capture frames under load to preserve gameplay responsiveness. Leave display refresh rate and game FPS settings alone.

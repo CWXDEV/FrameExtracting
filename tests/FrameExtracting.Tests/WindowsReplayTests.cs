@@ -49,7 +49,11 @@ public sealed class WindowsReplayTests
         folder = Path.Combine(folder!, "desktop");
         using var app = await TestBackend.StartAsync();
         var backend = app.Backend;
-        var desktop = backend.GetSources().Single(source => source.Kind == CaptureSourceKind.Desktop);
+        var sources = backend.GetSources();
+        TestContext.Current.SendDiagnosticMessage(string.Join(" | ", sources));
+        Assert.Equal(CaptureSourceKind.ActiveWindow, sources[0].Kind);
+        Assert.All(sources.Skip(1), source => Assert.Equal(CaptureSourceKind.Display, source.Kind));
+        var desktop = sources[1];
         var options = new RecordingOptions(desktop, 60, true, true, VideoCodec.Hevc, SeparateMicrophoneTrack: true);
         var length = TimeSpan.FromSeconds(6);
         var replay = backend.StartReplay(options, new ReplayOptions(length, ReplayStorageKind.Gpu, folder));

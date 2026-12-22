@@ -5,7 +5,8 @@ using System.Threading.Tasks;
 namespace FrameExtracting.App.Recording;
 
 // Settings files store these as numbers, so keep them.
-internal enum CaptureSourceKind { Display = 0, Window = 1, ActiveWindow = 2, Desktop = 3 }
+// The source list offers displays and the active window. Window is what the active window resolves to.
+internal enum CaptureSourceKind { Display = 0, Window = 1, ActiveWindow = 2 }
 
 internal sealed record CaptureSource(string Name, CaptureSourceKind Kind, string Id)
 {
