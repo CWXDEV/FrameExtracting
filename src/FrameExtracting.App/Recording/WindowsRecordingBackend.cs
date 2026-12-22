@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using FrameExtracting.App.Recording.Replay;
 using ScreenRecorderLib;
 
 namespace FrameExtracting.App.Recording;
@@ -108,35 +109,16 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
 
     public IReplaySession StartReplay(RecordingOptions options, ReplayOptions replay)
     {
-        if (replay.SeparateByWindow && options.Source.Kind == CaptureSourceKind.ActiveWindow)
-        {
-            return new SegmentedReplaySession(this, options, replay);
-        }
-
-        return new RestartingReplaySession(this, options, replay);
+        CheckCodec(options);
+        return new WindowsReplaySession(options, replay, GetFollower(options), GetMainDisplayName(), GetProgramFolderName);
     }
 
-    private (NativeSession Native, ReplayBuffer Buffer, string Program) StartBufferedCapture(
-        RecordingOptions options, ReplayOptions replay)
+    private void CheckCodec(RecordingOptions options)
     {
-        var recorder = CreateOptions(options);
-        var program = GetProgramFolderName(options.Source);
-        recorder.VideoEncoderOptions.IsFragmentedMp4Enabled = true;
-        var capture = Recorder.CreateRecorder(recorder);
-        ReplayBuffer buffer;
-        try
+        if (options.Codec == VideoCodec.Av1 && !_supportsAv1)
         {
-            buffer = new ReplayBuffer(replay, options.Codec);
+            throw new InvalidOperationException("AV1 requires Windows 11 25H2 or later and a supported hardware encoder.");
         }
-        catch
-        {
-            capture.Dispose();
-            throw;
-        }
-
-        var native = new NativeSession(capture, encoder => encoder.Record(buffer.Input),
-            recorder.SourceOptions.RecordingSources[0], GetFollower(options));
-        return (native, buffer, program);
     }
 
     private static string GetProgramFolderName(CaptureSource source)
@@ -190,11 +172,7 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
 
     private RecorderOptions CreateOptions(RecordingOptions options)
     {
-        if (options.Codec == VideoCodec.Av1 && !_supportsAv1)
-        {
-            throw new InvalidOperationException("AV1 requires Windows 11 25H2 or later and a supported hardware encoder.");
-        }
-
+        CheckCodec(options);
         var target = options.Source;
         RecordingSourceBase source = target.Kind switch
         {

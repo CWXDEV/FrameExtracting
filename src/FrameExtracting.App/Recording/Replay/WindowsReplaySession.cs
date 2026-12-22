@@ -31,6 +31,8 @@ internal sealed class WindowsReplaySession : IReplaySession
     private readonly ManualResetEventSlim _stop = new();
     private volatile bool _keyframeWanted;
     private int _failures;
+    private string? _shown;
+    private string? _marking;
 
     public WindowsReplaySession(RecordingOptions options, ReplayOptions replay, WindowsForegroundWindow? foreground,
         string mainDisplay, Func<CaptureSource, string> getProgram)
@@ -133,14 +135,12 @@ internal sealed class WindowsReplaySession : IReplaySession
         WindowsFrameCapture? capture = null;
         WindowsVideoEncoder? encoder = null;
         var enlarge = _follower is null;
-        string? marking = null;
         long lastKeyframe = long.MinValue;
         long retryAt = 0;
         var waiting = Stopwatch.StartNew();
         try
         {
             encoder = CreateEncoder(device, settings);
-            capture = Open(device, out marking);
             var redraw = false;
             while (!_stop.IsSet)
             {
@@ -149,11 +149,12 @@ internal sealed class WindowsReplaySession : IReplaySession
                 {
                     try
                     {
-                        var next = Open(device, out marking);
+                        var next = Open(device, out var program);
+                        _marking = program ?? _marking;
                         capture?.Dispose();
                         capture = next;
                     }
-                    catch (Exception error) when (!device.IsLost)
+                    catch (Exception error) when (_follower is not null && !device.IsLost)
                     {
                         // The window is often already gone again. Keep the last picture meanwhile.
                         Trace.TraceWarning("Replay could not capture the current window: {0}", error.Message);
@@ -182,10 +183,10 @@ internal sealed class WindowsReplaySession : IReplaySession
                     scaler.Draw(capture.Texture, capture.Area, enlarge || capture.FillsDisplay, canvas);
                     encoder.UseCanvas();
                     redraw = false;
-                    if (marking is not null)
+                    if (_marking is not null)
                     {
-                        _ring.Mark(time, marking);
-                        marking = null;
+                        _ring.Mark(time, _marking);
+                        _marking = null;
                         _keyframeWanted = true;
                     }
                 }
@@ -237,12 +238,15 @@ internal sealed class WindowsReplaySession : IReplaySession
         return encoder;
     }
 
-    private WindowsFrameCapture Open(WindowsGraphicsDevice device, out string program)
+    private WindowsFrameCapture Open(WindowsGraphicsDevice device, out string? program)
     {
         var source = GetSource();
-        program = _getProgram(source);
-        return source.Kind == CaptureSourceKind.Display ? new WindowsFrameCapture(device, 0, source.Id)
+        // Opening the same source again, for example after an encoder restart, continues its clip.
+        program = source.Id == _shown ? null : _getProgram(source);
+        var capture = source.Kind == CaptureSourceKind.Display ? new WindowsFrameCapture(device, 0, source.Id)
             : new WindowsFrameCapture(device, nint.Parse(source.Id, CultureInfo.InvariantCulture), null);
+        _shown = source.Id;
+        return capture;
     }
 
     private CaptureSource GetSource()

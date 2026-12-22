@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Windows.Graphics;
@@ -20,12 +21,16 @@ namespace FrameExtracting.App.Recording.Replay;
 internal sealed unsafe class WindowsFrameCapture : IDisposable
 {
     private const int Buffers = 3;
+    private static readonly TimeSpan SettleLimit = TimeSpan.FromMilliseconds(500);
     private readonly WindowsGraphicsDevice _device;
     private readonly HWND _window;
     private readonly GraphicsCaptureItem _item;
     private readonly Direct3D11CaptureFramePool _pool;
     private readonly GraphicsCaptureSession _session;
     private Direct3D11CaptureFrame? _frame;
+    // A picture that does not fit the window's current size yet, and since when.
+    private Direct3D11CaptureFrame? _unsettled;
+    private long _unsettledSince;
     private ID3D11Texture2D* _texture;
     private SizeInt32 _size;
     private volatile bool _closed;
@@ -55,7 +60,9 @@ internal sealed unsafe class WindowsFrameCapture : IDisposable
     // Returns whether there is a newer picture than at the last call.
     public bool Update()
     {
-        Direct3D11CaptureFrame? newest = null;
+        // A window that changed size may not draw again, so its last picture gets another look.
+        var newest = _unsettled;
+        _unsettled = null;
         while (_pool.TryGetNextFrame() is { } next)
         {
             newest?.Dispose();
@@ -81,9 +88,16 @@ internal sealed unsafe class WindowsFrameCapture : IDisposable
 
         if (GetArea(size) is not { } area)
         {
-            newest.Dispose();
+            _unsettled = newest;
+            if (_unsettledSince == 0)
+            {
+                _unsettledSince = Stopwatch.GetTimestamp();
+            }
+
             return false;
         }
+
+        _unsettledSince = 0;
 
         ReleaseFrame();
         _frame = newest;
@@ -132,8 +146,8 @@ internal sealed unsafe class WindowsFrameCapture : IDisposable
             client.right >= monitor.rcMonitor.right && client.bottom >= monitor.rcMonitor.bottom;
         if (frame.Width != size.Width || frame.Height != size.Height)
         {
-            // A queued picture can still have the window's previous size.
-            return null;
+            // A queued picture can still have the window's previous size. If that lasts, show all of it.
+            return _unsettledSince != 0 && Stopwatch.GetElapsedTime(_unsettledSince) > SettleLimit ? all : null;
         }
 
         var area = new RECT(Math.Max(0, client.left - frame.left), Math.Max(0, client.top - frame.top),
@@ -249,6 +263,7 @@ internal sealed unsafe class WindowsFrameCapture : IDisposable
     public void Dispose()
     {
         ReleaseFrame();
+        _unsettled?.Dispose();
         _session.Dispose();
         _pool.Dispose();
     }

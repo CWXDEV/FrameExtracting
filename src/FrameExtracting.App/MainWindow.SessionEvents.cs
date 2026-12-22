@@ -7,7 +7,7 @@ using FrameExtracting.App.Recording;
 namespace FrameExtracting.App;
 
 // A replay holds only footage from the current sitting at the user's own desktop. It is cleared when
-// Windows sleeps, signs out, restarts or switches user, and it waits for the desktop before it starts,
+// Windows sleeps, locks, signs out, restarts or switches user, and it waits for the desktop before it starts,
 // so the Welcome, sign-out and lock screens never end up in a saved replay.
 public partial class MainWindow
 {

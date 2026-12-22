@@ -12,6 +12,7 @@ using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using FrameExtracting.App.Recording;
+using FrameExtracting.App.Recording.Replay;
 
 namespace FrameExtracting.App;
 
@@ -25,8 +26,8 @@ public partial class MainWindow : Window
     private bool _stoppingRecording;
     private readonly DispatcherTimer _replayTimer;
     private bool _stoppingReplay;
+    private static readonly TimeSpan ShortestShortcutReplay = TimeSpan.FromSeconds(1);
     private bool _savingReplay;
-    private long? _lastReplayShortcutSave;
     private readonly HashSet<string> _notifiedStorageNotices = [];
     private string _shownStorageNotice = "";
     private bool _closing;
@@ -412,12 +413,11 @@ public partial class MainWindow : Window
             if (!_replayLeftoversDeleted)
             {
                 _replayLeftoversDeleted = true;
-                ReplayBuffer.DeleteLeftovers(_replayFolder);
+                ReplayRing.DeleteLeftovers(_replayFolder);
             }
 
             var replay = _backend!.StartReplay(recordingOptions, options);
             _replay = replay;
-            _lastReplayShortcutSave = null;
             _notifiedStorageNotices.Clear();
             ReplayStatus.Text = "Enabling replay…";
             UpdateControls();
@@ -456,14 +456,20 @@ public partial class MainWindow : Window
 
     private async Task SaveReplayAsync(bool fromShortcut = false)
     {
-        if (_closing || _recordingRequested || _replay is not { } replay || _savingReplay || _stoppingReplay)
+        if (_closing || _recordingRequested || _replay is not { } replay || _stoppingReplay)
         {
             return;
         }
 
-        var requestedAt = Stopwatch.GetTimestamp();
-        if (fromShortcut && _lastReplayShortcutSave is { } lastSave &&
-            Stopwatch.GetElapsedTime(lastSave, requestedAt) < TimeSpan.FromSeconds(5))
+        if (_savingReplay)
+        {
+            // One save at a time. The next one becomes possible once the buffer has started over.
+            Notify("Replay still saving", "Wait until the current clip is saved, then try again.", kind: NotificationKind.Warning);
+            return;
+        }
+
+        // A key pressed twice by accident would save a clip of a split second.
+        if (fromShortcut && replay.Available < ShortestShortcutReplay)
         {
             return;
         }
@@ -475,11 +481,6 @@ public partial class MainWindow : Window
         {
             var output = _outputFolder;
             var result = await replay.SaveAsync(output);
-            if (fromShortcut && ReferenceEquals(_replay, replay))
-            {
-                _lastReplayShortcutSave = requestedAt;
-            }
-
             var savedFolder = Path.GetDirectoryName(result.Paths[0]) ?? output;
             var details = result.Paths.Count == 1 ? result.Paths[0] : $"{result.Paths.Count} clips in {savedFolder}";
             var failures = result.FailedCount > 0 ? $" · {result.FailedCount} failed. {result.Error}" : "";

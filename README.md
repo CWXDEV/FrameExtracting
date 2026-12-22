@@ -65,19 +65,21 @@ Shortcuts fire when you release a key in the combination, even if you were alrea
 
 1. Select a capture source, video codec, frame rate, and audio options.
 2. Set the replay duration, up to 1,200 seconds (20 minutes). Choose **RAM** or **Disk**. In Capture settings, **Replay cache folder (Disk mode)** stores temporary replay data and **Output folder** stores finished videos.
-3. Select **Enable replay**. **Save replay** exports the latest complete fragments without stopping the buffer or re-encoding. Replay automatically re-enables on the next launch if it was enabled when the app closed.
+3. Select **Enable replay**. **Save replay** writes the last N seconds up to that moment without re-encoding. Replay automatically re-enables on the next launch if it was enabled when the app closed.
 
-For **Follow active window**, turn on **Separate replay by window** to keep each window visit at its own source resolution. The replay duration applies across all windows together. One save exports each visit in that range as its own MP4. Brief focus changes are ignored, and footage from compatible encoder restarts stays in the same clip. Saving keeps the rolling history available until it ages out. Encoder restarts can leave a short gap.
+For **Follow active window**, turn on **Separate replay by window** to save each window visit as its own clip. The replay duration applies across all windows together. One save exports each visit in that range as its own MP4. Brief focus changes are ignored.
+
+Replay keeps one video size while it follows windows: the main display's resolution with **Use source resolution**, otherwise 1920x1080. Smaller windows are centered with black bars. If the encoder fails, it restarts by itself and the clip holds the last picture for that moment.
 
 With **Separate replay by window**, each save creates one folder under **Output folder**, such as `replays - 2026-12-04 18-10-59.315`. Clips are numbered from 1 in playback order and use `number-program-length.mp4`, such as `1-explorer-00h00m04s.mp4` and `2-aion-00h00m22s.mp4`.
 
-Manual recordings and standard replay saves go in a subfolder named after the captured program's executable. **Follow active window** uses the program captured when the session starts. Display captures and sources without an identifiable program use `unknown`.
+Manual recordings and standard replay saves go in a subfolder named after the captured program's executable. For **Follow active window**, a recording uses the program captured when it starts, and a replay uses the program shown for most of the clip. Display captures and sources without an identifiable program use `unknown`.
 
 FrameExtracting shows its own notification in a corner of the screen after saving a recording or replay, with the saved file path, an **Open folder** button, and a short chime. The card stays out of your recordings and never takes focus from a game. The **Notifications** section turns the card and the sound off separately, picks which corner of the screen the card appears in, and has a **Test notification** button.
 
 Manual recordings and standard replay saves use `program - yyyy-MM-dd - HH-mm-ss.fff - 00h00m00s.mp4`. The local timestamp marks recording start or when **Save replay** was pressed. In all filenames, length is the saved video's duration rounded to the nearest second.
 
-Replay defaults to 30 seconds. The clip can start slightly earlier at a keyframe, and the newest unfinished fragment is excluded. HEVC and AV1 export write standard MP4 sample tables for Windows playback. With **Separate replay by window** off, a successful save clears the saved portion of the buffer. A failed save preserves the available history. Starting a manual recording clears and pauses any armed replay. After the recording finishes, replay re-arms with an empty buffer if it was armed before.
+Replay defaults to 30 seconds. A clip has exactly the chosen length, or less when the buffer has not filled yet. Only one save runs at a time: pressing save again before it is done shows a notification instead. A successful save empties the buffer, so the next clip starts where the last one ended. A failed save keeps the footage. Locking Windows, sleep, sign-out, and switching users also empty the buffer, and replay starts over when you are back at the desktop. Starting a manual recording clears and pauses any armed replay. After the recording finishes, replay re-arms with an empty buffer if it was armed before.
 
 ## First release scope
 

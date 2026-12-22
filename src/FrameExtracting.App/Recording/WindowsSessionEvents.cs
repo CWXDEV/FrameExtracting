@@ -8,14 +8,14 @@ internal enum SessionChange
 {
     // Sign-out, restart or shut down has begun.
     Ending,
-    // Sleep or hibernate, or the user switched away from this session.
+    // Sleep or hibernate, the lock screen, or the user switched away from this session.
     Away,
     // Back from sleep, or the user is back at this session.
     Back
 }
 
 // Tells the replay when Windows leaves or returns to the user's desktop, so footage from before a sleep,
-// a restart or a user switch never ends up in a later replay. Raised on a background thread.
+// a lock, a restart or a user switch never ends up in a later replay. Raised on a background thread.
 internal sealed class WindowsSessionEvents : IDisposable
 {
     private const uint ReadObjects = 0x0001;
@@ -82,7 +82,7 @@ internal sealed class WindowsSessionEvents : IDisposable
     {
         switch (args.Reason)
         {
-            case SessionSwitchReason.ConsoleDisconnect or SessionSwitchReason.RemoteDisconnect or
+            case SessionSwitchReason.SessionLock or SessionSwitchReason.ConsoleDisconnect or SessionSwitchReason.RemoteDisconnect or
                 SessionSwitchReason.SessionLogoff:
                 Changed?.Invoke(SessionChange.Away);
                 break;

@@ -179,7 +179,10 @@ internal sealed class ReplayRing : IAsyncDisposable
             {
                 end = Math.Min(end, groups[^1].LastTime + MaximumHold);
                 var start = FirstUsable(end - _length);
-                var cuts = new List<(long Time, string Program)> { (start, ProgramAt(start)) };
+                var cuts = new List<(long Time, string Program)>
+                {
+                    (start, separate ? ProgramAt(start) : MainProgram(start, end))
+                };
                 if (separate)
                 {
                     cuts.AddRange(_marks.Where(mark => mark.Time > start && mark.Time < end));
@@ -234,6 +237,14 @@ internal sealed class ReplayRing : IAsyncDisposable
 
     private string ProgramAt(long time) =>
         _marks.LastOrDefault(mark => mark.Time <= time).Program ?? _marks.FirstOrDefault().Program ?? "unknown";
+
+    // The program shown for the longest part of a clip.
+    private string MainProgram(long start, long end)
+    {
+        var times = _marks.Select(mark => mark.Time).Where(time => time > start && time < end).Prepend(start).Append(end).ToArray();
+        return times.Zip(times.Skip(1), (from, to) => (Program: ProgramAt(from), Length: to - from))
+            .GroupBy(part => part.Program).MaxBy(group => group.Sum(part => part.Length))!.Key;
+    }
 
     private long FirstUsable(long oldest)
     {
