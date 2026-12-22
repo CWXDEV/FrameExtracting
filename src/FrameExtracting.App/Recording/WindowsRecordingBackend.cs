@@ -209,11 +209,11 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
         };
     }
 
-    // The capture library appends to its log without limit, so keep one older log beside the current one
-    // and check its size whenever a capture starts.
+    // Only normal recordings use the capture library; replay logs to the app log. The library appends to its log
+    // without limit, so keep one older log beside the current one and check its size whenever a recording starts.
     private static string PrepareNativeLog()
     {
-        var path = Path.Combine(AppLog.Folder, "capture.log");
+        var path = Path.Combine(AppLog.Folder, "recording.log");
         try
         {
             Directory.CreateDirectory(AppLog.Folder);
@@ -224,7 +224,7 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            Trace.TraceWarning("Could not rotate the capture log: {0}", error.Message);
+            Trace.TraceWarning("Could not rotate the recording log: {0}", error.Message);
         }
 
         return path;

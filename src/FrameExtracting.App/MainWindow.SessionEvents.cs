@@ -63,6 +63,7 @@ public partial class MainWindow
             return;
         }
 
+        AppLog.Info("Replay is cleared because Windows is locking, sleeping or signing out");
         StopReplay();
         _restoreReplayTimer.Start();
         UpdateControls();

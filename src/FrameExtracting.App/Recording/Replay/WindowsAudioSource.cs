@@ -5,6 +5,9 @@ using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Media.Audio;
 using Windows.Win32.System.Com;
+using Windows.Win32.System.Com.StructuredStorage;
+using Windows.Win32.System.Variant;
+using Windows.Win32.UI.Shell.PropertiesSystem;
 
 namespace FrameExtracting.App.Recording.Replay;
 
@@ -132,6 +135,7 @@ internal sealed unsafe class WindowsAudioSource(bool microphone, long origin) : 
                 Open(device);
                 _deviceId = id;
                 _reported = null;
+                Trace.TraceInformation("Replay records the {0}: {1}", Kind, GetName(device));
             }
         }
         catch (Exception error) when (error is COMException or InvalidOperationException or UnauthorizedAccessException)
@@ -144,6 +148,31 @@ internal sealed unsafe class WindowsAudioSource(bool microphone, long origin) : 
         {
             Com.Release(ref device);
             Com.Release(ref devices);
+        }
+    }
+
+    // Only for the log, so a device without a readable name is no problem.
+    private static string GetName(IMMDevice* device)
+    {
+        IPropertyStore* properties = null;
+        try
+        {
+            device->OpenPropertyStore(STGM.STGM_READ, &properties);
+            var key = PInvoke.PKEY_Device_FriendlyName;
+            PROPVARIANT value = default;
+            properties->GetValue(&key, &value);
+            var name = value.Anonymous.Anonymous.vt == VARENUM.VT_LPWSTR
+                ? value.Anonymous.Anonymous.Anonymous.pwszVal.ToString() : null;
+            PInvoke.PropVariantClear(&value);
+            return name ?? "unnamed device";
+        }
+        catch (COMException error)
+        {
+            return $"unnamed device ({error.Message})";
+        }
+        finally
+        {
+            Com.Release(ref properties);
         }
     }
 

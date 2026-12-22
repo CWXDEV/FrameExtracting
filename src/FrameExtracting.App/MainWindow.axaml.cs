@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     private bool _stoppingReplay;
     private static readonly TimeSpan ShortestShortcutReplay = TimeSpan.FromSeconds(1);
     private bool _savingReplay;
+    private string? _loggedReplayWait;
     private readonly HashSet<string> _notifiedStorageNotices = [];
     private string _shownStorageNotice = "";
     private bool _closing;
@@ -295,6 +296,7 @@ public partial class MainWindow : Window
             }
 
             RecordingStatus.Text = "Starting capture…";
+            AppLog.Info($"Recording starts: {Describe(options)}");
             var session = _backend.Start(options, _outputFolder);
             _session = session;
             UpdateControls();
@@ -316,10 +318,12 @@ public partial class MainWindow : Window
 
             var path = await session.Completion;
             RecordingStatus.Text = $"Saved {path}";
+            AppLog.Info($"Recording saved: {path}");
             Notify("Recording saved", path, Path.GetDirectoryName(path));
         }
         catch (Exception error)
         {
+            AppLog.Error(_session is null ? "Could not start recording" : "Recording failed", error);
             RecordingStatus.Text = _session is null
                 ? $"Could not start recording. {error.Message}"
                 : $"Recording failed. {error.Message}";
@@ -379,6 +383,7 @@ public partial class MainWindow : Window
         if (_restoreReplayTimer.IsEnabled)
         {
             _restoreReplayTimer.Stop();
+            _loggedReplayWait = null;
             RememberReplayEnabled(false);
             ReplayStatus.Text = "";
             UpdateControls();
@@ -402,6 +407,10 @@ public partial class MainWindow : Window
         }
     }
 
+    private static string Describe(RecordingOptions options) =>
+        $"{options.Source.Name}, {options.Codec} at {options.FramesPerSecond} fps and {options.BitrateMbps} Mbps, " +
+        $"desktop audio {(options.DesktopAudio ? "on" : "off")}, microphone {(options.Microphone ? "on" : "off")}";
+
     private async Task RunReplayAsync(RecordingOptions recordingOptions, bool restoring = false)
     {
         try
@@ -414,6 +423,12 @@ public partial class MainWindow : Window
                 ReplayRing.DeleteLeftovers(_replayFolder);
             }
 
+            // While it waits to start, replay tries again every few seconds: log the first try only.
+            if (_loggedReplayWait is null)
+            {
+                AppLog.Info($"Replay starts: {Describe(recordingOptions)}, {options.Duration.TotalSeconds:0} s kept in {options.Storage}");
+            }
+
             var replay = _backend!.StartReplay(recordingOptions, options);
             _replay = replay;
             _notifiedStorageNotices.Clear();
@@ -421,6 +436,8 @@ public partial class MainWindow : Window
             UpdateControls();
             _replayTimer.Start();
             await replay.Completion;
+            _loggedReplayWait = null;
+            AppLog.Info("Replay stopped");
             ReplayStatus.Text = _recordingRequested && !_closing ? "Replay paused during recording" : "";
         }
         catch (Exception error)
@@ -428,11 +445,19 @@ public partial class MainWindow : Window
             if (restoring && _replayEnabledPreference && !_closing && !_recordingRequested &&
                 _replay?.Started.IsCompletedSuccessfully != true)
             {
+                if (_loggedReplayWait != error.Message)
+                {
+                    _loggedReplayWait = error.Message;
+                    AppLog.Error("Replay could not start yet and will try again", error);
+                }
+
                 ReplayStatus.Text = $"Waiting to start replay. {error.Message}";
                 _restoreReplayTimer.Start();
             }
             else
             {
+                _loggedReplayWait = null;
+                AppLog.Error("Replay stopped because of an error", error);
                 ReplayStatus.Text = $"Replay stopped. {error.Message}";
             }
         }
@@ -462,6 +487,7 @@ public partial class MainWindow : Window
         if (_savingReplay)
         {
             // One save at a time. The next one becomes possible once the buffer has started over.
+            AppLog.Info("Replay save skipped: the previous clip is still being saved");
             Notify("Replay still saving", "Wait until the current clip is saved, then try again.", kind: NotificationKind.Warning);
             return;
         }
@@ -478,7 +504,9 @@ public partial class MainWindow : Window
         try
         {
             var output = _outputFolder;
+            AppLog.Info($"Replay save asked for with {replay.Available.TotalSeconds:0.0} s available");
             var path = await replay.SaveAsync(output);
+            AppLog.Info($"Replay saved: {path}");
             Notify("Replay saved", path, Path.GetDirectoryName(path));
             if (ReferenceEquals(_replay, replay) && !_stoppingReplay)
             {
@@ -487,6 +515,7 @@ public partial class MainWindow : Window
         }
         catch (Exception error)
         {
+            AppLog.Error("Could not save replay", error);
             if (ReferenceEquals(_replay, replay) && !_stoppingReplay)
             {
                 ReplayStatus.Text = $"Could not save replay. {error.Message}";

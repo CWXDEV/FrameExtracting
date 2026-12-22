@@ -105,6 +105,10 @@ SetWaitableTimerEx
 WaitForSingleObject
 AvSetMmThreadCharacteristics
 VariantClear
+PropVariantClear
+PKEY_Device_FriendlyName
+IPropertyStore
+STGM
 RoGetActivationFactory
 WindowsCreateString
 WindowsDeleteString

@@ -31,6 +31,8 @@ internal static class AppLog
             var file = new FileStream(FilePath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
             _writer = new StreamWriter(file, new UTF8Encoding(false)) { AutoFlush = true };
             Trace.Listeners.Add(new LogListener());
+            RenameOldLog(Folder, "capture.log", "recording.log");
+            RenameOldLog(Folder, "capture.old.log", "recording.old.log");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -138,6 +140,24 @@ internal static class AppLog
     }
 
     private static DateTime LastBootUtc() => DateTime.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
+
+    // Up to 0.3.0 the log of the capture library had a name that suggested it covers replay too.
+    internal static void RenameOldLog(string folder, string oldName, string newName)
+    {
+        try
+        {
+            var old = Path.Combine(folder, oldName);
+            var current = Path.Combine(folder, newName);
+            if (File.Exists(old) && !File.Exists(current))
+            {
+                File.Move(old, current);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Trace.WriteLine(error);
+        }
+    }
 
     private static void RotateIfLarge()
     {
