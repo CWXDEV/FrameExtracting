@@ -89,9 +89,13 @@ internal sealed class WindowsForegroundWindow : IDisposable
 
     private static bool IsDesktopSurface(nint window)
     {
-        var name = new StringBuilder(32);
+        var name = new StringBuilder(64);
         GetClassName(window, name, name.Capacity);
-        return name.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd";
+        return name.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or
+            // Alt+Tab and Task View
+            "XamlExplorerHostIslandWindow" or "MultitaskingViewFrame" or "TaskSwitcherWnd" or "ForegroundStaging" or
+            // Start, search and the notification center. Store apps sit in a frame window of another class.
+            "Windows.UI.Core.CoreWindow";
     }
 
     public void Dispose()
