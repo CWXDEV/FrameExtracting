@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -13,7 +12,7 @@ internal sealed class ReplayBusyException() :
 
 // Saves from the replay buffer, one at a time. A save covers the replay length up to the moment it was asked for, and
 // once its files are complete the buffer continues from that same moment.
-internal sealed class ReplayRecorder(ReplayRing ring, bool separate, bool hasAudio, Func<long> clock)
+internal sealed class ReplayRecorder(ReplayRing ring, bool hasAudio, Func<long> clock)
 {
     // How long a save waits for the encoders to deliver what was captured before the request.
     private static readonly TimeSpan DeliveryLimit = TimeSpan.FromSeconds(1.5);
@@ -53,7 +52,7 @@ internal sealed class ReplayRecorder(ReplayRing ring, bool separate, bool hasAud
         Volatile.Write(ref _lastAudio, packet.Time + ReplayAudio.FrameTicks);
     }
 
-    public Task<ReplaySaveResult> SaveAsync(string folder)
+    public Task<string> SaveAsync(string folder)
     {
         lock (_gate)
         {
@@ -70,7 +69,7 @@ internal sealed class ReplayRecorder(ReplayRing ring, bool separate, bool hasAud
         }
     }
 
-    private async Task<ReplaySaveResult> SaveAsync(string folder, long end, DateTime timestamp)
+    private async Task<string> SaveAsync(string folder, long end, DateTime timestamp)
     {
         KeyframeWanted?.Invoke();
         var waiting = Stopwatch.StartNew();
@@ -80,40 +79,18 @@ internal sealed class ReplayRecorder(ReplayRing ring, bool separate, bool hasAud
             await Task.Delay(15).ConfigureAwait(false);
         }
 
-        using var footage = ring.Take(end, separate);
-        if (footage.Clips.Count == 0)
+        using var footage = ring.Take(end);
+        if (footage.Clip is not { } clip)
         {
             throw new InvalidOperationException("Replay is still filling.");
         }
 
-        var paths = new List<string>();
-        var replayFolder = separate ? CaptureFile.CreateReplayFolder(folder, timestamp)
-            : Path.Combine(folder, footage.Clips[0].Program);
-        try
-        {
-            foreach (var clip in footage.Clips)
-            {
-                paths.Add(Write(clip, replayFolder, partial => separate
-                    ? CaptureFile.CompleteNumberedClip(partial, replayFolder, clip.Program, paths.Count + 1)
-                    : CaptureFile.Complete(partial, replayFolder, clip.Program, timestamp)));
-            }
-        }
-        catch (Exception error) when (paths.Count > 0)
-        {
-            // Keep the buffer: the clips that failed can still be saved with another try.
-            return new ReplaySaveResult(paths, footage.Clips.Count - paths.Count, error.Message);
-        }
-        catch when (separate)
-        {
-            CaptureFile.RemoveEmptyFolder(replayFolder);
-            throw;
-        }
-
+        var path = Write(clip, Path.Combine(folder, clip.Program), timestamp);
         ring.Clear(end);
-        return new ReplaySaveResult(paths);
+        return path;
     }
 
-    private string Write(ReplayClip clip, string folder, Func<string, string> complete)
+    private string Write(ReplayClip clip, string folder, DateTime timestamp)
     {
         Directory.CreateDirectory(folder);
         var partial = CaptureFile.TemporaryPath(folder);
@@ -124,7 +101,7 @@ internal sealed class ReplayRecorder(ReplayRing ring, bool separate, bool hasAud
                 ReplayClipWriter.Write(file, clip, ring.Gate);
             }
 
-            return complete(partial);
+            return CaptureFile.Complete(partial, folder, clip.Program, timestamp);
         }
         catch
         {

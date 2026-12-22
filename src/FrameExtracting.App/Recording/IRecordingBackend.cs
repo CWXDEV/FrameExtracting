@@ -4,7 +4,8 @@ using System.Threading.Tasks;
 
 namespace FrameExtracting.App.Recording;
 
-internal enum CaptureSourceKind { Display, Window, ActiveWindow }
+// Settings files store these as numbers. 2 used to mean "Follow active window", which Desktop replaced.
+internal enum CaptureSourceKind { Display = 0, Window = 1, Desktop = 2 }
 
 internal sealed record CaptureSource(string Name, CaptureSourceKind Kind, string Id)
 {
@@ -20,13 +21,24 @@ internal sealed record VideoCodecChoice(VideoCodec Codec, string Name)
 
 internal sealed record RecordingOptions(CaptureSource Source, int FramesPerSecond, bool DesktopAudio, bool Microphone,
     VideoCodec Codec = VideoCodec.H264, bool UseSourceResolution = false, int BitrateMbps = 12,
-    int MicrophoneVolumePercent = 100, bool SeparateMicrophoneTrack = false);
+    int MicrophoneVolumePercent = 100, bool SeparateMicrophoneTrack = false)
+{
+    // The video size for a source: its own shape, so there are no black bars, and at most 1080 pixels on the short
+    // side unless the source resolution is wanted.
+    public (int Width, int Height) GetVideoSize(int sourceWidth, int sourceHeight)
+    {
+        var scale = UseSourceResolution ? 1 : Math.Min(1, 1080.0 / Math.Min(sourceWidth, sourceHeight));
+        // Hardware AV1 can show its eight-pixel width padding as green pixels in the clip.
+        var align = Codec == VideoCodec.Av1 ? 8 : 2;
+        return (Math.Max(128, (int)Math.Round(sourceWidth * scale) / align * align),
+            Math.Max(128, (int)Math.Round(sourceHeight * scale) / 2 * 2));
+    }
+}
 
 internal interface IRecordingBackend
 {
     IReadOnlyList<VideoCodecChoice> VideoCodecs { get; }
     IReadOnlyList<CaptureSource> GetSources();
-    CaptureSource ResolveSource(CaptureSource source);
     IRecordingSession Start(RecordingOptions options, string outputFolder);
     IReplaySession StartReplay(RecordingOptions options, ReplayOptions replay);
 }
@@ -40,9 +52,7 @@ internal interface IRecordingSession
 
 internal enum ReplayStorageKind { Memory, Disk, Gpu }
 
-internal sealed record ReplayOptions(TimeSpan Duration, ReplayStorageKind Storage, string DiskFolder, bool SeparateByWindow = false);
-
-internal sealed record ReplaySaveResult(IReadOnlyList<string> Paths, int FailedCount = 0, string? Error = null);
+internal sealed record ReplayOptions(TimeSpan Duration, ReplayStorageKind Storage, string DiskFolder);
 
 internal interface IReplaySession
 {
@@ -50,6 +60,7 @@ internal interface IReplaySession
     string? StorageNotice { get; }
     Task Started { get; }
     Task Completion { get; }
-    Task<ReplaySaveResult> SaveAsync(string folder);
+    // Returns the path of the finished clip.
+    Task<string> SaveAsync(string folder);
     void Stop();
 }

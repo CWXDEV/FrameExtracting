@@ -8,8 +8,8 @@ using Windows.Win32;
 
 namespace FrameExtracting.App.Recording.Replay;
 
-// The running replay: one unbroken timeline from capture through a single encoder into the buffer. Switching windows
-// changes only the picture. A failed or stalled encoder is replaced while the buffer and its timeline stay.
+// The running replay: one unbroken timeline from capture through a single encoder into the buffer. A source that
+// changes size is scaled to the same video size. A failed or stalled encoder is replaced while the buffer and its timeline stay.
 internal sealed class WindowsReplaySession : IReplaySession
 {
     private static readonly long KeyframeTicks = TimeSpan.TicksPerSecond / 2;
@@ -20,33 +20,36 @@ internal sealed class WindowsReplaySession : IReplaySession
     private const int MaximumFailures = 6;
 
     private readonly RecordingOptions _options;
-    private readonly WindowsReplayFollower? _follower;
-    private readonly Func<CaptureSource, string> _getProgram;
-    private readonly string _mainDisplay;
+    private readonly WindowsForegroundWindow? _foreground;
+    private readonly Func<CaptureSource, CaptureSource> _resolve;
+    private readonly Func<string> _getProgram;
     private readonly ReplayRing _ring;
     private readonly ReplayRecorder _recorder;
-    private readonly bool _separate;
     private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly ManualResetEventSlim _stop = new();
     private volatile bool _keyframeWanted;
     private int _failures;
-    private string? _shown;
-    private string? _marking;
+    private VideoSettings? _settings;
 
-    public WindowsReplaySession(RecordingOptions options, ReplayOptions replay, WindowsForegroundWindow? foreground,
-        string mainDisplay, Func<CaptureSource, string> getProgram)
+    public WindowsReplaySession(RecordingOptions options, ReplayOptions replay, Func<CaptureSource, CaptureSource> resolve,
+        WindowsForegroundWindow foreground, Func<string> getProgram)
     {
         _options = options;
+        _resolve = resolve;
         _getProgram = getProgram;
-        _mainDisplay = mainDisplay;
-        _separate = replay.SeparateByWindow && foreground is not null;
         _ring = new ReplayRing(replay);
-        _recorder = new ReplayRecorder(_ring, _separate, options.DesktopAudio || options.Microphone, () => ReplayClock.Now)
+        _ring.Mark(ReplayClock.Now, getProgram());
+        _recorder = new ReplayRecorder(_ring, options.DesktopAudio || options.Microphone, () => ReplayClock.Now)
         {
             KeyframeWanted = () => _keyframeWanted = true
         };
-        _follower = foreground is null ? null : new WindowsReplayFollower(foreground, _separate);
+        if (!IsWindow)
+        {
+            _foreground = foreground;
+            foreground.Changed += NoteProgram;
+        }
+
         Completion = _finished.Task;
         new Thread(Run) { IsBackground = true, Name = "Replay capture", Priority = ThreadPriority.AboveNormal }.Start();
     }
@@ -57,10 +60,14 @@ internal sealed class WindowsReplaySession : IReplaySession
     public Task Started => _started.Task;
     public Task Completion { get; }
 
-    public Task<ReplaySaveResult> SaveAsync(string folder) => _stop.IsSet
+    public Task<string> SaveAsync(string folder) => _stop.IsSet
         ? throw new InvalidOperationException("Replay is stopping.") : _recorder.SaveAsync(folder);
 
     public void Stop() => _stop.Set();
+
+    private bool IsWindow => _options.Source.Kind == CaptureSourceKind.Window;
+
+    private void NoteProgram(WindowsForegroundWindow.Target? target) => _ring.Mark(ReplayClock.Now, _getProgram());
 
     private void Run()
     {
@@ -104,7 +111,11 @@ internal sealed class WindowsReplaySession : IReplaySession
         _stop.Set();
         _started.TrySetCanceled();
         audio?.Dispose();
-        _follower?.Dispose();
+        if (_foreground is not null)
+        {
+            _foreground.Changed -= NoteProgram;
+        }
+
         _ = FinishAsync(failure);
     }
 
@@ -129,14 +140,15 @@ internal sealed class WindowsReplaySession : IReplaySession
     private unsafe void Capture()
     {
         using var device = new WindowsGraphicsDevice();
-        var settings = GetSettings();
+        // One size for the whole replay: footage of another size could not join the same clip.
+        var settings = _settings ??= GetSettings();
         using var scaler = new WindowsFrameScaler(device, settings.Width, settings.Height);
         using var pacer = new FramePacer(settings.FramesPerSecond);
         WindowsFrameCapture? capture = null;
         WindowsVideoEncoder? encoder = null;
-        var enlarge = _follower is null;
         long lastKeyframe = long.MinValue;
         long retryAt = 0;
+        var missing = false;
         var waiting = Stopwatch.StartNew();
         try
         {
@@ -145,50 +157,45 @@ internal sealed class WindowsReplaySession : IReplaySession
             while (!_stop.IsSet)
             {
                 var time = pacer.Wait();
-                if (_follower?.Update() == true || capture is null && Stopwatch.GetTimestamp() >= retryAt)
+                if (capture is null && Stopwatch.GetTimestamp() >= retryAt)
                 {
                     try
                     {
-                        var next = Open(device, out var program);
-                        _marking = program ?? _marking;
-                        capture?.Dispose();
-                        capture = next;
+                        capture = Open(device);
+                        missing = false;
                     }
-                    catch (Exception error) when (_follower is not null && !device.IsLost)
+                    catch (Exception error) when (!IsWindow && _started.Task.IsCompleted && !device.IsLost)
                     {
-                        // The window is often already gone again. Keep the last picture meanwhile.
-                        Trace.TraceWarning("Replay could not capture the current window: {0}", error.Message);
-                        retryAt = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 4;
-                        capture?.Dispose();
-                        capture = null;
+                        // A display can be gone while its monitor is off. Keep the last picture until it is back.
+                        if (!missing)
+                        {
+                            Trace.TraceWarning("Replay waits for the display: {0}", error.Message);
+                        }
+
+                        missing = true;
+                        retryAt = Stopwatch.GetTimestamp() + Stopwatch.Frequency;
                     }
                 }
 
                 if (capture is { IsClosed: true })
                 {
-                    if (_follower is null)
+                    if (IsWindow)
                     {
                         throw new SourceClosedException();
                     }
 
                     capture.Dispose();
                     capture = null;
-                    retryAt = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 4;
+                    retryAt = 0;
                 }
 
                 redraw |= capture?.Update() == true;
                 if (capture is not null && capture.Texture is not null && (redraw || !encoder.HasPicture) &&
                     encoder.GetCanvas() is var canvas && canvas is not null)
                 {
-                    scaler.Draw(capture.Texture, capture.Area, enlarge || capture.FillsDisplay, canvas);
+                    scaler.Draw(capture.Texture, capture.Area, canvas);
                     encoder.UseCanvas();
                     redraw = false;
-                    if (_marking is not null)
-                    {
-                        _ring.Mark(time, _marking);
-                        _marking = null;
-                        _keyframeWanted = true;
-                    }
                 }
 
                 if (encoder.HasPicture)
@@ -200,7 +207,7 @@ internal sealed class WindowsReplaySession : IReplaySession
                         lastKeyframe = time;
                     }
                 }
-                else if (waiting.Elapsed > StartLimit)
+                else if (!_started.Task.IsCompleted && waiting.Elapsed > StartLimit)
                 {
                     throw new InvalidOperationException("Windows did not deliver a picture of the capture source.");
                 }
@@ -238,44 +245,19 @@ internal sealed class WindowsReplaySession : IReplaySession
         return encoder;
     }
 
-    private WindowsFrameCapture Open(WindowsGraphicsDevice device, out string? program)
+    private WindowsFrameCapture Open(WindowsGraphicsDevice device)
     {
-        var source = GetSource();
-        // Opening the same source again, for example after an encoder restart, continues its clip.
-        program = source.Id == _shown ? null : _getProgram(source);
-        var capture = source.Kind == CaptureSourceKind.Display ? new WindowsFrameCapture(device, 0, source.Id)
-            : new WindowsFrameCapture(device, nint.Parse(source.Id, CultureInfo.InvariantCulture), null);
-        _shown = source.Id;
-        return capture;
+        var source = _resolve(_options.Source);
+        return IsWindow ? new WindowsFrameCapture(device, nint.Parse(source.Id, CultureInfo.InvariantCulture), null)
+            : new WindowsFrameCapture(device, 0, source.Id);
     }
 
-    private CaptureSource GetSource()
-    {
-        if (_follower is null)
-        {
-            return _options.Source;
-        }
-
-        return _follower.Current is { } target && WindowsForegroundWindow.IsAvailable(target)
-            ? new CaptureSource("Window", CaptureSourceKind.Window, target.Handle.ToString(CultureInfo.InvariantCulture))
-            : new CaptureSource("Desktop", CaptureSourceKind.Display, _mainDisplay);
-    }
-
-    // The canvas keeps its size for the whole replay: the display's when following windows, otherwise the source's.
     private VideoSettings GetSettings()
     {
-        var (width, height) = (1920, 1080);
-        if (_options.UseSourceResolution)
-        {
-            var size = _follower is null && _options.Source.Kind == CaptureSourceKind.Window
-                ? WindowsFrameCapture.GetSize(nint.Parse(_options.Source.Id, CultureInfo.InvariantCulture), null)
-                : WindowsFrameCapture.GetSize(0, _follower is null ? _options.Source.Id : _mainDisplay);
-            // Hardware AV1 can show its eight-pixel width padding as green pixels in the clip.
-            var align = _options.Codec == VideoCodec.Av1 ? 8 : 2;
-            width = Math.Max(128, size.Width / align * align);
-            height = Math.Max(128, size.Height / 2 * 2);
-        }
-
+        var source = _resolve(_options.Source);
+        var size = IsWindow ? WindowsFrameCapture.GetSize(nint.Parse(source.Id, CultureInfo.InvariantCulture), null)
+            : WindowsFrameCapture.GetSize(0, source.Id);
+        var (width, height) = _options.GetVideoSize(size.Width, size.Height);
         return new VideoSettings(_options.Codec, width, height, _options.FramesPerSecond,
             checked(_options.BitrateMbps * 1_000_000));
     }

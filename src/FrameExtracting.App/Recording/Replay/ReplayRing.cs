@@ -147,7 +147,7 @@ internal sealed class ReplayRing : IAsyncDisposable
         }
     }
 
-    // From `time` on, the footage shows `program`.
+    // From `time` on, `program` is in use.
     public void Mark(long time, string program)
     {
         lock (_gate)
@@ -167,38 +167,21 @@ internal sealed class ReplayRing : IAsyncDisposable
         }
     }
 
-    // Takes the footage of the last replay length before `end`, split where the program changed when `separate`.
+    // Takes the footage of the last replay length before `end`.
     // The caller must release the result.
-    public Snapshot Take(long end, bool separate)
+    public Snapshot Take(long end)
     {
         lock (_gate)
         {
-            var clips = new List<ReplayClip>();
             var groups = _groups.Where(group => group.Start < end).ToArray();
-            if (groups.Length > 0)
+            if (groups.Length == 0)
             {
-                end = Math.Min(end, groups[^1].LastTime + MaximumHold);
-                var start = FirstUsable(end - _length);
-                var cuts = new List<(long Time, string Program)>
-                {
-                    (start, separate ? ProgramAt(start) : MainProgram(start, end))
-                };
-                if (separate)
-                {
-                    cuts.AddRange(_marks.Where(mark => mark.Time > start && mark.Time < end));
-                }
-
-                for (var i = 0; i < cuts.Count; i++)
-                {
-                    var stop = i + 1 < cuts.Count ? cuts[i + 1].Time : end;
-                    if (CreateClip(groups, cuts[i].Program, cuts[i].Time, stop) is { } clip)
-                    {
-                        clips.Add(clip);
-                    }
-                }
+                return new Snapshot(this, null);
             }
 
-            return new Snapshot(this, clips);
+            end = Math.Min(end, groups[^1].LastTime + MaximumHold);
+            var start = FirstUsable(end - _length);
+            return new Snapshot(this, CreateClip(groups, MainProgram(start, end), start, end));
         }
     }
 
@@ -207,17 +190,18 @@ internal sealed class ReplayRing : IAsyncDisposable
         private readonly ReplayRing _ring;
         private bool _disposed;
 
-        public Snapshot(ReplayRing ring, IReadOnlyList<ReplayClip> clips)
+        public Snapshot(ReplayRing ring, ReplayClip? clip)
         {
             _ring = ring;
-            Clips = clips;
-            foreach (var group in clips.SelectMany(clip => clip.Groups))
+            Clip = clip;
+            foreach (var group in clip?.Groups ?? [])
             {
                 group.Hold();
             }
         }
 
-        public IReadOnlyList<ReplayClip> Clips { get; }
+        // Null when there is no footage.
+        public ReplayClip? Clip { get; }
 
         public void Dispose()
         {
@@ -226,7 +210,7 @@ internal sealed class ReplayRing : IAsyncDisposable
                 if (!_disposed)
                 {
                     _disposed = true;
-                    foreach (var group in Clips.SelectMany(clip => clip.Groups))
+                    foreach (var group in Clip?.Groups ?? [])
                     {
                         group.Release();
                     }
@@ -238,7 +222,7 @@ internal sealed class ReplayRing : IAsyncDisposable
     private string ProgramAt(long time) =>
         _marks.LastOrDefault(mark => mark.Time <= time).Program ?? _marks.FirstOrDefault().Program ?? "unknown";
 
-    // The program shown for the longest part of a clip.
+    // The program in use for the longest part of a clip.
     private string MainProgram(long start, long end)
     {
         var times = _marks.Select(mark => mark.Time).Where(time => time > start && time < end).Prepend(start).Append(end).ToArray();

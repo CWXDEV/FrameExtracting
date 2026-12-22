@@ -181,7 +181,7 @@ public partial class MainWindow : Window
                 ? current : null;
             SourcePicker.ItemsSource = sources;
             SourcePicker.SelectedItem = keepCurrent ?? (matches.Length == 1 ? matches[0] : null)
-                ?? sources.FirstOrDefault(source => source.Kind == CaptureSourceKind.ActiveWindow)
+                ?? sources.FirstOrDefault(source => source.Kind == CaptureSourceKind.Desktop)
                 ?? current ?? sources.FirstOrDefault();
             RecordingStatus.Text = sources.Count == 0 ? "No displays or windows are available." : "Ready";
         }
@@ -282,7 +282,6 @@ public partial class MainWindow : Window
         UpdateControls();
         try
         {
-            var recordingOptions = options with { Source = _backend.ResolveSource(source) };
             if (resumeReplay)
             {
                 RecordingStatus.Text = "Waiting for replay to stop…";
@@ -296,7 +295,7 @@ public partial class MainWindow : Window
             }
 
             RecordingStatus.Text = "Starting capture…";
-            var session = _backend.Start(recordingOptions, _outputFolder);
+            var session = _backend.Start(options, _outputFolder);
             _session = session;
             UpdateControls();
 
@@ -305,7 +304,7 @@ public partial class MainWindow : Window
                 await session.Started;
                 if (!_stoppingRecording)
                 {
-                    var codec = _backend.VideoCodecs.First(choice => choice.Codec == recordingOptions.Codec);
+                    var codec = _backend.VideoCodecs.First(choice => choice.Codec == options.Codec);
                     RecordingStatus.Text = $"Recording in {codec.Name}";
                     UpdateCaptureIndicator();
                 }
@@ -408,8 +407,7 @@ public partial class MainWindow : Window
         try
         {
             var options = new ReplayOptions(TimeSpan.FromSeconds((double)(ReplaySeconds.Value ?? 30)),
-                SelectedReplayStorage, _replayFolder,
-                SeparateReplayToggle.IsChecked == true);
+                SelectedReplayStorage, _replayFolder);
             if (!_replayLeftoversDeleted)
             {
                 _replayLeftoversDeleted = true;
@@ -480,14 +478,11 @@ public partial class MainWindow : Window
         try
         {
             var output = _outputFolder;
-            var result = await replay.SaveAsync(output);
-            var savedFolder = Path.GetDirectoryName(result.Paths[0]) ?? output;
-            var details = result.Paths.Count == 1 ? result.Paths[0] : $"{result.Paths.Count} clips in {savedFolder}";
-            var failures = result.FailedCount > 0 ? $" · {result.FailedCount} failed. {result.Error}" : "";
-            Notify("Replay saved", details + failures, savedFolder);
+            var path = await replay.SaveAsync(output);
+            Notify("Replay saved", path, Path.GetDirectoryName(path));
             if (ReferenceEquals(_replay, replay) && !_stoppingReplay)
             {
-                ReplayStatus.Text = $"Saved {details}{failures}";
+                ReplayStatus.Text = $"Saved {path}";
             }
         }
         catch (Exception error)
@@ -619,7 +614,6 @@ public partial class MainWindow : Window
         SeparateMicrophoneTrack.IsEnabled = canConfigure && Microphone.IsChecked == true && DesktopAudio.IsChecked == true;
         ReplaySeconds.IsEnabled = ReplayStorage.IsEnabled = ReplayFolderButton.IsEnabled = canConfigure;
         VramReplayWarning.IsVisible = SelectedReplayStorage == ReplayStorageKind.Gpu;
-        SeparateReplayToggle.IsEnabled = canConfigure && SourcePicker.SelectedItem is CaptureSource { Kind: CaptureSourceKind.ActiveWindow };
         RecordingButton.IsEnabled = !_closing && (_session is not null
             ? !_stoppingRecording
             : idle && !_stoppingReplay && hasSource);

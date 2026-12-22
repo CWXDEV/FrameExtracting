@@ -5,11 +5,11 @@ using Avalonia.Threading;
 
 namespace FrameExtracting.App.Recording;
 
+// Watches which program is in use, to name recordings after it.
 internal sealed class WindowsForegroundWindow : IDisposable
 {
     private const uint ForegroundChanged = 0x0003;
     private const uint SkipOwnProcess = 0x0002;
-    private const uint RootOwner = 3;
     private const uint Cloaked = 14;
     private readonly WinEventCallback _callback;
     private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(250) };
@@ -30,32 +30,13 @@ internal sealed class WindowsForegroundWindow : IDisposable
 
     public event Action<Target?>? Changed;
 
-    public Target? LastTarget => _last is { } target && IsAvailable(target) ? target : null;
-
-    public static bool IsAvailable(Target target) => TryGetTarget(target.Handle) == target;
-
     public static uint GetProcessId(nint window) =>
         GetWindowThreadProcessId(window, out var processId) != 0 ? processId : 0;
-
-    public static Target? GetReplayWindow(Target? target)
-    {
-        if (target is { } window)
-        {
-            var owner = GetAncestor(window.Handle, RootOwner);
-            if (owner != 0 && owner != window.Handle && TryGetTarget(owner) is { } main &&
-                main.ProcessId == window.ProcessId)
-            {
-                return main;
-            }
-        }
-
-        return target;
-    }
 
     public Target? GetTarget()
     {
         Remember(GetForegroundWindow());
-        return LastTarget;
+        return _last;
     }
 
     private void OnForegroundChanged(nint hook, uint eventType, nint window, int objectId, int childId,
@@ -123,9 +104,6 @@ internal sealed class WindowsForegroundWindow : IDisposable
 
     [DllImport("user32.dll")]
     private static extern nint GetShellWindow();
-
-    [DllImport("user32.dll")]
-    private static extern nint GetAncestor(nint window, uint flags);
 
     [DllImport("user32.dll", EntryPoint = "GetClassNameW", ExactSpelling = true, CharSet = CharSet.Unicode)]
     private static extern int GetClassName(nint window, StringBuilder name, int capacity);

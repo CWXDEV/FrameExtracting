@@ -51,7 +51,6 @@ public partial class MainWindow
         // Settings from before VRAM storage only have UseDiskReplay.
         ReplayStorage.SelectedIndex = (int)(preferences.ReplayStorage
             ?? (preferences.UseDiskReplay ? ReplayStorageKind.Disk : ReplayStorageKind.Memory));
-        SeparateReplayToggle.IsChecked = preferences.SeparateReplayByWindow;
         StartAsAdministratorToggle.IsChecked = preferences.StartAsAdministrator;
         foreach (var (name, toggle) in SectionToggles)
         {
@@ -123,7 +122,6 @@ public partial class MainWindow
         ShowNotificationsToggle.IsCheckedChanged += (_, _) => ScheduleCapturePreferencesSave();
         NotificationSoundToggle.IsCheckedChanged += (_, _) => ScheduleCapturePreferencesSave();
         NotificationPositionPicker.SelectionChanged += (_, _) => ScheduleCapturePreferencesSave();
-        SeparateReplayToggle.IsCheckedChanged += (_, _) => ScheduleCapturePreferencesSave();
         StartAsAdministratorToggle.IsCheckedChanged += (_, _) => SaveCapturePreferences();
         foreach (var (_, toggle) in SectionToggles)
         {
@@ -167,7 +165,6 @@ public partial class MainWindow
             ReplaySeconds = (int)(ReplaySeconds.Value ?? 30),
             UseDiskReplay = SelectedReplayStorage == ReplayStorageKind.Disk,
             ReplayStorage = SelectedReplayStorage,
-            SeparateReplayByWindow = SeparateReplayToggle.IsChecked == true,
             ReplayEnabled = _replayEnabledPreference,
             StartAsAdministrator = StartAsAdministratorToggle.IsChecked == true,
             CheckForUpdatesOnStartup = CheckForUpdatesOnStartupBox.IsChecked == true,

@@ -17,17 +17,13 @@ namespace FrameExtracting.Tests;
 // REPLAY_HARDWARE is the folder that receives the clips. REPLAY_WINDOW optionally names a window handle to record.
 public sealed class WindowsReplayTests
 {
-    // Follows the active window for REPLAY_FOLLOW seconds while something outside the test switches windows.
-    // REPLAY_SEPARATE=1 saves a clip per window.
+    // The way the app uses it: the desktop in its own shape, as a replay and as a recording.
     [Fact]
-    public async Task FollowsTheActiveWindow()
+    public async Task DesktopIsCapturedInItsOwnShape()
     {
-        var separate = Environment.GetEnvironmentVariable("REPLAY_SEPARATE") == "1";
         var folder = Environment.GetEnvironmentVariable("REPLAY_HARDWARE");
-        var seconds = Environment.GetEnvironmentVariable("REPLAY_FOLLOW");
-        Assert.SkipWhen(string.IsNullOrEmpty(folder) || string.IsNullOrEmpty(seconds), "REPLAY_FOLLOW is not set.");
-        folder = Path.Combine(folder!, separate ? "separate" : "together");
-        var length = TimeSpan.FromSeconds(int.Parse(seconds!, CultureInfo.InvariantCulture));
+        Assert.SkipWhen(string.IsNullOrEmpty(folder), "REPLAY_HARDWARE is not set.");
+        folder = Path.Combine(folder!, "desktop");
         WindowsRecordingBackend? backend = null;
         using var stop = new CancellationTokenSource();
         var ready = new TaskCompletionSource();
@@ -42,19 +38,24 @@ public sealed class WindowsReplayTests
         ui.SetApartmentState(ApartmentState.STA);
         ui.Start();
         await ready.Task;
-        var session = backend!.StartReplay(new RecordingOptions(new CaptureSource("", CaptureSourceKind.ActiveWindow, ""),
-            60, true, true, VideoCodec.Av1, true, 20, 100, true), new ReplayOptions(length, ReplayStorageKind.Gpu, folder, separate));
-        await Task.WhenAny(session.Started, session.Completion);
+        var desktop = backend!.GetSources()[0];
+        Assert.Equal(CaptureSourceKind.Desktop, desktop.Kind);
+        var options = new RecordingOptions(desktop, 60, true, true, VideoCodec.Hevc, SeparateMicrophoneTrack: true);
+        var length = TimeSpan.FromSeconds(6);
+        var replay = backend.StartReplay(options, new ReplayOptions(length, ReplayStorageKind.Gpu, folder));
+        await Task.WhenAny(replay.Started, replay.Completion);
         await Task.Delay(length + TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
-        var result = await session.SaveAsync(folder);
-        session.Stop();
-        await session.Completion;
+        var clip = await replay.SaveAsync(folder);
+        replay.Stop();
+        await replay.Completion;
+        Assert.Equal(6 * 90000L, Mp4Info.Read(clip).Tracks[0].Durations.Sum(x => (long)x));
+
+        var recording = backend.Start(options, folder);
+        await Task.WhenAny(recording.Started, recording.Completion);
+        await Task.Delay(2000, TestContext.Current.CancellationToken);
+        recording.Stop();
+        TestContext.Current.SendDiagnosticMessage("{0}, {1}", Path.GetFileName(clip), Path.GetFileName(await recording.Completion));
         stop.Cancel();
-        Assert.Equal(0, result.FailedCount);
-        var total = result.Paths.Sum(path => Mp4Info.Read(path).Tracks[0].Durations.Sum(x => (long)x)) / 90000.0;
-        TestContext.Current.SendDiagnosticMessage("{0} s in: {1}", total.ToString(CultureInfo.InvariantCulture),
-            string.Join(", ", result.Paths.Select(Path.GetFileName)));
-        Assert.Equal(length.TotalSeconds, total, 0.01);
     }
 
     [Theory]
@@ -71,8 +72,9 @@ public sealed class WindowsReplayTests
             : new CaptureSource("Window", CaptureSourceKind.Window, window);
         var options = new RecordingOptions(source, 60, true, false, Enum.Parse<VideoCodec>(codec), true, 20);
         folder = Path.Combine(folder!, codec);
+        using var foreground = new WindowsForegroundWindow();
         var session = new WindowsReplaySession(options,
-            new ReplayOptions(TimeSpan.FromSeconds(seconds), ReplayStorageKind.Memory, folder), null, "", _ => "test");
+            new ReplayOptions(TimeSpan.FromSeconds(seconds), ReplayStorageKind.Memory, folder), source => source, foreground, () => "test");
         var clock = Stopwatch.StartNew();
         await Task.WhenAny(session.Started, session.Completion);
         if (session.Completion.IsFaulted)
@@ -85,10 +87,10 @@ public sealed class WindowsReplayTests
         clock.Restart();
         var saving = session.SaveAsync(folder);
         Assert.Throws<ReplayBusyException>(() => { _ = session.SaveAsync(folder); });
-        var path = Assert.Single((await saving).Paths);
+        var path = await saving;
         TestContext.Current.SendDiagnosticMessage("{0} saved in {1} ms", codec, clock.ElapsedMilliseconds);
         await Task.Delay(1500, TestContext.Current.CancellationToken);
-        var second = Assert.Single((await session.SaveAsync(folder)).Paths);
+        var second = await session.SaveAsync(folder);
         session.Stop();
         await session.Completion;
 

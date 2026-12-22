@@ -27,9 +27,9 @@ On Windows 11 x64, select a capture source and an output folder, then use **Star
 
 ## Capture settings
 
-- **Source resolution** uses the display or window's pixel dimensions at the start of capture. AV1 can round the width down by up to seven pixels to keep the encoder's padding out of the video. **1080p** records at 1920×1080.
+- **Source resolution** uses the display or window's pixel dimensions at the start of capture. AV1 can round the width down by up to seven pixels to keep the encoder's padding out of the video. **1080p** scales larger sources down to 1080 pixels on the short side and keeps their shape, so a 5120×1440 display becomes 3840×1080. The video keeps its size once capture starts. A window that changes shape after that gets black bars.
 - Window capture uses the client area, excluding the Windows title bar and frame.
-- **Follow active window** is the default capture source. It switches to the full primary display when no recordable window has focus and follows the next recordable window. Using FrameExtracting's controls keeps the current capture target. Pick a named window to keep capturing that window. In follow mode, **Source resolution** sets the frame size from the initial target. Later targets fill the frame with a centered crop when their aspect ratio differs.
+- **Desktop** is the default capture source. It records the whole main display, so you can switch, move and resize windows freely. Everything on that display ends up in the video, including notifications and other apps. Pick a named display or window to capture that instead.
 - Choose **H.264**, **HEVC (H.265)**, or **AV1** under **Video codec** before starting a manual recording or enabling replay. Both use this setting. AV1 appears on Windows 11 25H2 or later when the driver exposes a Media Foundation hardware AV1 encoder.
 - **Video bitrate** sets the encoder target from 1 to 200 Mb/s for recordings and replays. The default is 12 Mb/s.
 - Capture settings and folder choices are restored on launch. If the saved source is unavailable, the app selects the first available source.
@@ -46,7 +46,7 @@ Select **Add to Start menu** in **Capture settings** to list FrameExtracting und
 
 FrameExtracting runs one instance per user. Opening it again brings the existing window forward, including when it is in the tray.
 
-Enable **Start with Windows** to launch FrameExtracting in the tray after signing in. If instant replay was enabled, it starts a fresh buffer and uses **Follow active window** if the saved source is unavailable.
+Enable **Start with Windows** to launch FrameExtracting in the tray after signing in. If instant replay was enabled, it starts a fresh buffer and uses **Desktop** if the saved source is unavailable.
 
 Enable **Start with administrator mode** to request administrator access when FrameExtracting launches, including at sign-in. Approve the Windows prompt if you need shortcuts to work in a game that also runs as administrator. If you decline, FrameExtracting opens in standard mode.
 
@@ -67,23 +67,19 @@ Shortcuts fire when you release a key in the combination, even if you were alrea
 2. Set the replay duration, up to 1,200 seconds (20 minutes). Choose **RAM** or **Disk**. In Capture settings, **Replay cache folder (Disk mode)** stores temporary replay data and **Output folder** stores finished videos.
 3. Select **Enable replay**. **Save replay** writes the last N seconds up to that moment without re-encoding. Replay automatically re-enables on the next launch if it was enabled when the app closed.
 
-For **Follow active window**, turn on **Separate replay by window** to save each window visit as its own clip. The replay duration applies across all windows together. One save exports each visit in that range as its own MP4. Brief focus changes are ignored.
+If the encoder fails, it restarts by itself and the clip holds the last picture for that moment.
 
-Replay keeps one video size while it follows windows: the main display's resolution with **Use source resolution**, otherwise 1920x1080. Smaller windows are centered with black bars. If the encoder fails, it restarts by itself and the clip holds the last picture for that moment.
-
-With **Separate replay by window**, each save creates one folder under **Output folder**, such as `replays - 2026-12-04 18-10-59.315`. Clips are numbered from 1 in playback order and use `number-program-length.mp4`, such as `1-explorer-00h00m04s.mp4` and `2-aion-00h00m22s.mp4`.
-
-Manual recordings and standard replay saves go in a subfolder named after the captured program's executable. For **Follow active window**, a recording uses the program captured when it starts, and a replay uses the program shown for most of the clip. Display captures and sources without an identifiable program use `unknown`.
+Recordings and replays go in a subfolder named after a program's executable. For a captured window that is its program. For the desktop or a display it is the program in use when a recording starts, or the one in use for most of a replay clip, and `desktop` when there is none.
 
 FrameExtracting shows its own notification in a corner of the screen after saving a recording or replay, with the saved file path, an **Open folder** button, and a short chime. The card stays out of your recordings and never takes focus from a game. The **Notifications** section turns the card and the sound off separately, picks which corner of the screen the card appears in, and has a **Test notification** button.
 
-Manual recordings and standard replay saves use `program - yyyy-MM-dd - HH-mm-ss.fff - 00h00m00s.mp4`. The local timestamp marks recording start or when **Save replay** was pressed. In all filenames, length is the saved video's duration rounded to the nearest second.
+Recordings and replays use `program - yyyy-MM-dd - HH-mm-ss.fff - 00h00m00s.mp4`. The local timestamp marks recording start or when **Save replay** was pressed. In all filenames, length is the saved video's duration rounded to the nearest second.
 
 Replay defaults to 30 seconds. A clip has exactly the chosen length, or less when the buffer has not filled yet. Only one save runs at a time: pressing save again before it is done shows a notification instead. A successful save empties the buffer, so the next clip starts where the last one ended. A failed save keeps the footage. Locking Windows, sleep, sign-out, and switching users also empty the buffer, and replay starts over when you are back at the desktop. Starting a manual recording clears and pauses any armed replay. After the recording finishes, replay re-arms with an empty buffer if it was armed before.
 
 ## First release scope
 
-- Start and stop recording from a button, tray menu, or global shortcut. Save H.264, HEVC, or hardware AV1 MP4 from a display, selected window, or active window, with desktop audio and an optional microphone.
+- Start and stop recording from a button, tray menu, or global shortcut. Save H.264, HEVC, or hardware AV1 MP4 from the desktop, a display, or a selected window, with desktop audio and an optional microphone.
 - Save the last N seconds while replay is armed. Default to 30 seconds and show the amount available as the buffer fills.
 - Choose RAM or disk for the encoded replay buffer. Choose the cache folder in disk mode and the finished clips folder independently.
 - Use hardware encoding and run a single capture session at a time. Bound frame queues and drop capture frames under load to preserve gameplay responsiveness. Leave display refresh rate and game FPS settings alone.

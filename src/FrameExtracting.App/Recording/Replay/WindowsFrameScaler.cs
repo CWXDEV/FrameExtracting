@@ -13,7 +13,7 @@ internal sealed unsafe class WindowsFrameScaler(WindowsGraphicsDevice device, in
     private ID3D11VideoProcessor* _processor;
     private (int Width, int Height) _input;
 
-    public void Draw(ID3D11Texture2D* source, RECT area, bool enlarge, ID3D11Texture2D* canvas)
+    public void Draw(ID3D11Texture2D* source, RECT area, ID3D11Texture2D* canvas)
     {
         D3D11_TEXTURE2D_DESC description;
         source->GetDesc(&description);
@@ -34,7 +34,7 @@ internal sealed unsafe class WindowsFrameScaler(WindowsGraphicsDevice device, in
             };
             device.VideoDevice->CreateVideoProcessorOutputView((ID3D11Resource*)canvas, _enumerator, &outputDescription, &output);
 
-            var target = Fit(area.Width, area.Height, enlarge);
+            var target = Fit(area.Width, area.Height);
             var context = device.VideoContext;
             context->VideoProcessorSetStreamSourceRect(_processor, 0, true, &area);
             context->VideoProcessorSetStreamDestRect(_processor, 0, true, &target);
@@ -48,15 +48,10 @@ internal sealed unsafe class WindowsFrameScaler(WindowsGraphicsDevice device, in
         }
     }
 
-    // Centered with black bars. Small windows keep their size, so their text stays sharp.
-    private RECT Fit(int sourceWidth, int sourceHeight, bool enlarge)
+    // The canvas has the source's shape. Only a window or display that changed shape since the start gets black bars.
+    private RECT Fit(int sourceWidth, int sourceHeight)
     {
         var scale = Math.Min((double)width / sourceWidth, (double)height / sourceHeight);
-        if (!enlarge)
-        {
-            scale = Math.Min(1, scale);
-        }
-
         // Cutting a pixel or two off an odd size is better than blurring the whole picture.
         var fittedWidth = Math.Min(width, Math.Max(2, (int)Math.Round(sourceWidth * scale)));
         var fittedHeight = Math.Min(height, Math.Max(2, (int)Math.Round(sourceHeight * scale)));

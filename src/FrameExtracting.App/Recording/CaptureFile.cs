@@ -8,41 +8,6 @@ internal static class CaptureFile
 {
     public static string TemporaryPath(string folder) => Path.Combine(folder, $"{Guid.NewGuid():N}.partial");
 
-    public static string CreateReplayFolder(string folder, DateTime timestamp)
-    {
-        Directory.CreateDirectory(folder);
-        var reservation = Directory.CreateDirectory(TemporaryPath(folder)).FullName;
-        var name = FormattableString.Invariant($"replays - {timestamp:yyyy-MM-dd HH-mm-ss.fff}");
-        try
-        {
-            for (var copy = 1; ; copy++)
-            {
-                var destination = Path.Combine(folder, WithCopySuffix(name, copy));
-                try
-                {
-                    Directory.Move(reservation, destination);
-                    return destination;
-                }
-                catch (IOException) when (Path.Exists(destination))
-                {
-                    // Another replay save already uses this timestamp.
-                }
-            }
-        }
-        catch
-        {
-            RemoveEmptyFolder(reservation);
-            throw;
-        }
-    }
-
-    public static void RemoveEmptyFolder(string folder)
-    {
-        try { Directory.Delete(folder); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-    }
-
     public static string Complete(string partial, string folder, string program, DateTime timestamp)
     {
         var length = FormatLength(partial);
@@ -60,14 +25,6 @@ internal static class CaptureFile
                 // Another clip already has this name.
             }
         }
-    }
-
-    public static string CompleteNumberedClip(string partial, string folder, string program, int order)
-    {
-        var length = FormatLength(partial);
-        var destination = Path.Combine(folder, FormattableString.Invariant($"{order}-{program}-{length}.mp4"));
-        File.Move(partial, destination);
-        return destination;
     }
 
     private static string WithCopySuffix(string name, int copy) =>

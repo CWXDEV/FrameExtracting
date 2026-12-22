@@ -55,7 +55,6 @@ internal sealed unsafe class WindowsFrameCapture : IDisposable
     // The current picture and the part of it to show. It stays valid until the next Update.
     public ID3D11Texture2D* Texture => _texture;
     public RECT Area { get; private set; }
-    public bool FillsDisplay { get; private set; }
 
     // Returns whether there is a newer picture than at the last call.
     public bool Update()
@@ -123,7 +122,6 @@ internal sealed unsafe class WindowsFrameCapture : IDisposable
         var all = new RECT(0, 0, size.Width, size.Height);
         if (_window.IsNull)
         {
-            FillsDisplay = true;
             return all;
         }
 
@@ -139,11 +137,6 @@ internal sealed unsafe class WindowsFrameCapture : IDisposable
             return null;
         }
 
-        var monitor = new MONITORINFO { cbSize = (uint)sizeof(MONITORINFO) };
-        FillsDisplay = PInvoke.GetMonitorInfo(PInvoke.MonitorFromWindow(_window,
-                MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST), &monitor) &&
-            client.left <= monitor.rcMonitor.left && client.top <= monitor.rcMonitor.top &&
-            client.right >= monitor.rcMonitor.right && client.bottom >= monitor.rcMonitor.bottom;
         if (frame.Width != size.Width || frame.Height != size.Height)
         {
             // A queued picture can still have the window's previous size. If that lasts, show all of it.

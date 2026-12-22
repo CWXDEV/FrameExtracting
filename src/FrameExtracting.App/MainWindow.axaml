@@ -260,9 +260,6 @@
                   <TextBlock x:Name="VramReplayWarning" Classes="capture-status capture-warning" IsVisible="False"
                              Text="Experimental. Uses graphics memory that games may need, which can cause stutter. If VRAM runs out, replay switches to RAM. If the graphics driver crashes or resets, the buffered replay is lost." />
 
-                  <CheckBox x:Name="SeparateReplayToggle" Content="Separate replay by window"
-                            ToolTip.Tip="With Follow active window, each window keeps its own resolution." />
-
                   <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
                     <Button x:Name="ReplayButton" Classes="capture-button" HorizontalAlignment="Stretch"
                             Content="Enable replay" Click="ToggleReplay" />

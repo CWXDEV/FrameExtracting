@@ -38,7 +38,7 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
 
     public IReadOnlyList<CaptureSource> GetSources()
     {
-        var sources = new List<CaptureSource> { new("Follow active window", CaptureSourceKind.ActiveWindow, "") };
+        var sources = new List<CaptureSource> { new("Desktop · main display", CaptureSourceKind.Desktop, "") };
         foreach (var display in Recorder.GetDisplays())
         {
             var name = string.IsNullOrWhiteSpace(display.FriendlyName) ? display.DeviceName : display.FriendlyName;
@@ -57,31 +57,9 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
         return sources;
     }
 
-    public CaptureSource ResolveSource(CaptureSource source)
-    {
-        if (source.Kind != CaptureSourceKind.ActiveWindow || source.Id.Length > 0)
-        {
-            return source;
-        }
-
-        if (_foreground.GetTarget() is { } target)
-        {
-            foreach (var window in Recorder.GetWindows())
-            {
-                if (window.Handle == target.Handle && window.Pid == target.ProcessId && !window.IsMinmimized())
-                {
-                    return ToCaptureSource(window) with { Kind = CaptureSourceKind.ActiveWindow };
-                }
-            }
-
-            if (WindowsForegroundWindow.IsAvailable(target))
-            {
-                return new CaptureSource("Window", CaptureSourceKind.ActiveWindow, target.Handle.ToString(CultureInfo.InvariantCulture));
-            }
-        }
-
-        return new CaptureSource("Desktop", CaptureSourceKind.ActiveWindow, GetMainDisplayName());
-    }
+    // The desktop is whichever display is the main one now.
+    private static CaptureSource ResolveSource(CaptureSource source) => source.Kind == CaptureSourceKind.Desktop
+        ? new CaptureSource(source.Name, CaptureSourceKind.Display, GetMainDisplayName()) : source;
 
     // Windows names displays \\.\DISPLAYn, where n is the number shown in Display settings.
     private static int? GetDisplayNumber(string deviceName)
@@ -101,16 +79,16 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
     {
         options = options with { Source = ResolveSource(options.Source) };
         var recorder = CreateOptions(options);
-        var program = GetProgramFolderName(options.Source);
+        var program = GetProgram(options.Source);
         outputFolder = Path.Combine(outputFolder, program);
         Directory.CreateDirectory(outputFolder);
-        return new FileSession(recorder, outputFolder, program, GetFollower(options));
+        return new FileSession(recorder, outputFolder, program);
     }
 
     public IReplaySession StartReplay(RecordingOptions options, ReplayOptions replay)
     {
         CheckCodec(options);
-        return new WindowsReplaySession(options, replay, GetFollower(options), GetMainDisplayName(), GetProgramFolderName);
+        return new WindowsReplaySession(options, replay, ResolveSource, _foreground, () => GetProgram(options.Source));
     }
 
     private void CheckCodec(RecordingOptions options)
@@ -121,14 +99,13 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
         }
     }
 
-    private static string GetProgramFolderName(CaptureSource source)
-    {
-        if (source.Kind == CaptureSourceKind.Display ||
-            !nint.TryParse(source.Id, CultureInfo.InvariantCulture, out var window))
-        {
-            return "unknown";
-        }
+    // The program of a captured window, or the one in use on a captured display.
+    private string GetProgram(CaptureSource source) => source.Kind == CaptureSourceKind.Window
+        ? GetProgramFolderName(nint.Parse(source.Id, CultureInfo.InvariantCulture))
+        : _foreground.GetTarget() is { } target ? GetProgramFolderName(target.Handle) : "desktop";
 
+    private static string GetProgramFolderName(nint window)
+    {
         try
         {
             var processId = WindowsForegroundWindow.GetProcessId(window);
@@ -151,9 +128,6 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
 
         return "unknown";
     }
-
-    private WindowsForegroundWindow? GetFollower(RecordingOptions options) =>
-        options.Source.Kind == CaptureSourceKind.ActiveWindow ? _foreground : null;
 
     private static string GetMainDisplayName() => DisplayRecordingSource.MainMonitor?.DeviceName
         ?? throw new InvalidOperationException("No display is available for desktop capture.");
@@ -178,34 +152,20 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
         {
             CaptureSourceKind.Display => CreateDisplaySource(target.Id),
             CaptureSourceKind.Window => CreateWindowSource(nint.Parse(target.Id, CultureInfo.InvariantCulture)),
-            CaptureSourceKind.ActiveWindow => nint.TryParse(target.Id, CultureInfo.InvariantCulture, out var window)
-                ? CreateWindowSource(window) : CreateDisplaySource(target.Id),
             _ => throw new ArgumentOutOfRangeException(nameof(options))
         };
 
-        var frameSize = options.UseSourceResolution ? ScreenSize.Empty : new ScreenSize(1920, 1080);
-        var followsWindow = target.Kind == CaptureSourceKind.ActiveWindow;
-        var alignsAv1 = options.UseSourceResolution && options.Codec == VideoCodec.Av1;
-        if (options.UseSourceResolution && (followsWindow || alignsAv1))
+        var initialSize = Recorder.GetOutputDimensionsForRecordingSources([source]).CombinedOutputSize;
+        if (initialSize.Width < 2 || initialSize.Height < 2)
         {
-            var initialSize = Recorder.GetOutputDimensionsForRecordingSources([source]).CombinedOutputSize;
-            if (initialSize.Width < 2 || initialSize.Height < 2)
-            {
-                throw new InvalidOperationException("Could not determine the capture source resolution.");
-            }
-
-            // Hardware AV1 can expose its eight-pixel width padding as green pixels in the clip.
-            var widthAlignment = alignsAv1 ? 8 : 2;
-            frameSize = new ScreenSize(Math.Max(widthAlignment, Math.Floor(initialSize.Width / widthAlignment) * widthAlignment),
-                Math.Floor(initialSize.Height / 2) * 2);
+            throw new InvalidOperationException("Could not determine the capture source resolution.");
         }
 
-        if (followsWindow || alignsAv1)
-        {
-            // Keep the capture canvas fixed so a focus change can use the same video track and encoder.
-            source.OutputSize = frameSize;
-            source.Stretch = StretchMode.UniformToFill;
-        }
+        var (width, height) = options.GetVideoSize((int)initialSize.Width, (int)initialSize.Height);
+        var frameSize = new ScreenSize(width, height);
+        // The aligned size can be a few pixels narrower than the source.
+        source.OutputSize = frameSize;
+        source.Stretch = StretchMode.UniformToFill;
 
         var audio = new AudioOptions
         {
@@ -291,12 +251,11 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
         public Task Started => _native.Started;
         public Task<string> Completion { get; }
 
-        public FileSession(RecorderOptions options, string folder, string program, WindowsForegroundWindow? follower)
+        public FileSession(RecorderOptions options, string folder, string program)
         {
             var timestamp = DateTime.Now;
             var partial = CaptureFile.TemporaryPath(folder);
-            _native = new NativeSession(Recorder.CreateRecorder(options), recorder => recorder.Record(partial),
-                options.SourceOptions.RecordingSources[0], follower);
+            _native = new NativeSession(Recorder.CreateRecorder(options), recorder => recorder.Record(partial));
             Completion = FinalizeAsync(partial, folder, program, timestamp);
         }
 
@@ -323,11 +282,6 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
     private sealed class NativeSession
     {
         private readonly Recorder _recorder;
-        private readonly WindowsForegroundWindow? _foreground;
-        private RecordingSourceBase? _followedSource;
-        private WindowRecordingSource? _followedWindow;
-        private DisplayRecordingSource? _followedDisplay;
-        private WindowsForegroundWindow.Target? _pendingWindow;
         private bool _stopping;
         private readonly object _recorderLock = new();
         private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -336,19 +290,9 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
         public Task Started => _started.Task;
         public Task Completion { get; }
 
-        public NativeSession(Recorder recorder, Action<Recorder> start, RecordingSourceBase source,
-            WindowsForegroundWindow? foreground)
+        public NativeSession(Recorder recorder, Action<Recorder> start)
         {
             _recorder = recorder;
-            _foreground = foreground;
-            if (foreground is not null)
-            {
-                _followedSource = source;
-                _followedWindow = source as WindowRecordingSource;
-                _followedDisplay = source as DisplayRecordingSource;
-                _pendingWindow = foreground.LastTarget;
-                foreground.Changed += Follow;
-            }
             _recorder.OnStatusChanged += (_, args) =>
             {
                 if (args.Status == RecorderStatus.Recording)
@@ -373,10 +317,6 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
             }
 
             Completion = ReleaseAsync();
-            if (foreground is not null)
-            {
-                _ = FollowAfterStartupAsync();
-            }
         }
 
         public void Stop()
@@ -388,79 +328,6 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
                     _stopping = true;
                     _recorder.Stop();
                 }
-            }
-        }
-
-        private void Follow(WindowsForegroundWindow.Target? target)
-        {
-            lock (_recorderLock)
-            {
-                _pendingWindow = target;
-                ApplyPendingWindow();
-            }
-        }
-
-        private async Task FollowAfterStartupAsync()
-        {
-            try
-            {
-                await Started.ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-
-            lock (_recorderLock)
-            {
-                ApplyPendingWindow();
-            }
-        }
-
-        private void ApplyPendingWindow()
-        {
-            if (_stopping || _finished.Task.IsCompleted || !Started.IsCompletedSuccessfully ||
-                _followedSource is not { } source)
-            {
-                return;
-            }
-
-            var window = _pendingWindow is { } target && WindowsForegroundWindow.IsAvailable(target) ? target.Handle : 0;
-            if (window == 0 ? source is DisplayRecordingSource : source is WindowRecordingSource current && current.Handle == window)
-            {
-                return;
-            }
-
-            var previousWindow = _followedWindow?.Handle;
-            RecordingSourceBase next;
-            try
-            {
-                if (window == 0)
-                {
-                    next = _followedDisplay ??= CreateDisplaySource(GetMainDisplayName());
-                }
-                else
-                {
-                    _followedWindow ??= CreateWindowSource(window);
-                    _followedWindow.Handle = window;
-                    next = _followedWindow;
-                }
-            }
-            catch (InvalidOperationException)
-            {
-                return;
-            }
-
-            next.UseIdentityOf(source);
-            next.OutputSize = source.OutputSize;
-            next.Stretch = source.Stretch;
-            if (_recorder.GetDynamicOptionsBuilder().SetUpdatedRecordingSource(next).Apply())
-            {
-                _followedSource = next;
-            }
-            else if (_followedWindow is not null && previousWindow is { } previous)
-            {
-                _followedWindow.Handle = previous;
             }
         }
 
@@ -480,11 +347,6 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
             {
                 lock (_recorderLock)
                 {
-                    if (_foreground is not null)
-                    {
-                        _foreground.Changed -= Follow;
-                    }
-
                     _recorder.Dispose();
                 }
             }
