@@ -62,6 +62,16 @@ public sealed class ReplayTests : IDisposable
         Assert.All(info.Tracks[0].Durations.Take(clip.Preroll), duration => Assert.Equal(1, duration));
     }
 
+    [Fact]
+    public async Task ClipKeepsItsLengthWhileTheEncodersCatchUp()
+    {
+        await using var ring = CreateRing(5);
+        Feed(ring, 0, 20);
+        using var footage = ring.Take((long)(18.3 * Second), false);
+        var clip = Assert.Single(footage.Clips);
+        Assert.Equal(5 * Second, clip.End - clip.Start);
+    }
+
     // The sequence behind the lock screen clip of 20 December 2026.
     [Fact]
     public async Task SecondSaveSoonAfterTheFirstNeverGoesBackToOlderFootage()

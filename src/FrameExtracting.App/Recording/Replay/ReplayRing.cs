@@ -17,6 +17,8 @@ internal sealed class ReplayRing : IAsyncDisposable
     public static readonly long MaximumHole = TimeSpan.FromSeconds(10).Ticks;
     // How long a frame may stand in for footage missing after it at the start of a clip.
     private static readonly long MaximumHold = TimeSpan.FromSeconds(1).Ticks;
+    // Kept beyond the replay length, because a save waits a moment for the encoders while recording goes on.
+    private static readonly long SaveMargin = TimeSpan.FromSeconds(3).Ticks;
 
     private readonly object _gate = new();
     private readonly long _length;
@@ -119,7 +121,7 @@ internal sealed class ReplayRing : IAsyncDisposable
             }
 
             last!.Add(time, data);
-            Expire(time - _length);
+            Expire(time - _length - SaveMargin);
         }
     }
 

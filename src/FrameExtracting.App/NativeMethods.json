@@ -1,0 +1,17 @@
+{
+  "$schema": "https://aka.ms/CsWin32.schema.json",
+  "allowMarshaling": false,
+  "comInterop": {
+    "preserveSigMethods": [
+      "IMFTransform.ProcessInput",
+      "IMFTransform.ProcessOutput",
+      "IMFMediaEventGenerator.GetEvent",
+      "IMFTransform.SetOutputType",
+      "ICodecAPI.SetValue",
+      "ICodecAPI.IsSupported",
+      "IAudioCaptureClient.GetNextPacketSize",
+      "IAudioCaptureClient.GetBuffer",
+      "ID3D11Device.GetDeviceRemovedReason"
+    ]
+  }
+}

@@ -11,4 +11,7 @@
     <PackageReference Include="xunit.v3" Version="4.0.4" />
     <ProjectReference Include="../../src/FrameExtracting.App/FrameExtracting.App.csproj" />
   </ItemGroup>
+  <ItemGroup Condition="'$(OS)' != 'Windows_NT'">
+    <Compile Remove="Windows*.cs" />
+  </ItemGroup>
 </Project>
