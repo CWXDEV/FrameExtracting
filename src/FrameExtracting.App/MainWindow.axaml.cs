@@ -181,7 +181,7 @@ public partial class MainWindow : Window
                 ? current : null;
             SourcePicker.ItemsSource = sources;
             SourcePicker.SelectedItem = keepCurrent ?? (matches.Length == 1 ? matches[0] : null)
-                ?? sources.FirstOrDefault(source => source.Kind == CaptureSourceKind.Desktop)
+                ?? sources.FirstOrDefault(source => source.Kind == CaptureSourceKind.ActiveWindow)
                 ?? current ?? sources.FirstOrDefault();
             RecordingStatus.Text = sources.Count == 0 ? "No displays or windows are available." : "Ready";
         }

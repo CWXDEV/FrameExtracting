@@ -29,8 +29,8 @@ On Windows 11 x64, select a capture source and an output folder, then use **Star
 
 - **Source resolution** uses the display or window's pixel dimensions at the start of capture. AV1 can round the width down by up to seven pixels to keep the encoder's padding out of the video. **1080p** scales larger sources down to 1080 pixels on the short side and keeps their shape, so a 5120×1440 display becomes 3840×1080. The video keeps its size once capture starts. A window that changes shape after that gets black bars.
 - Window capture uses the client area, excluding the Windows title bar and frame.
-- **Desktop** is the default capture source. It records the whole main display, so you can switch, move and resize windows freely. Everything on that display ends up in the video, including notifications and other apps. Pick a named display or window to capture that instead.
-- **Active window** captures only the window you are using, at its own size. A recording stays with the window that is active when it starts. A replay moves along: once another window has been in front for 5 seconds, or the current one closes, it drops the footage so far and starts over at the new window's size. Resizing the window also starts over. A quick switch to another window and back changes nothing.
+- **Desktop** records the whole main display, so you can switch, move and resize windows freely. Everything on that display ends up in the video, including notifications and other apps. Pick a named display or window to capture that instead.
+- **Active window** is the default capture source. It captures only the window you are using, at its own size. A recording stays with the window that is active when it starts. A replay moves along: once another window has been in front for 5 seconds, or the current one closes, it drops the footage so far and starts over at the new window's size. Resizing the window also starts over. A quick switch to another window and back changes nothing.
 - Choose **H.264**, **HEVC (H.265)**, or **AV1** under **Video codec** before starting a manual recording or enabling replay. Both use this setting. AV1 appears on Windows 11 25H2 or later when the driver exposes a Media Foundation hardware AV1 encoder.
 - **Video bitrate** sets the encoder target from 1 to 200 Mb/s for recordings and replays. The default is 12 Mb/s.
 - Capture settings and folder choices are restored on launch. If the saved source is unavailable, the app selects the first available source.
@@ -47,7 +47,7 @@ Select **Add to Start menu** in **Capture settings** to list FrameExtracting und
 
 FrameExtracting runs one instance per user. Opening it again brings the existing window forward, including when it is in the tray.
 
-Enable **Start with Windows** to launch FrameExtracting in the tray after signing in. If instant replay was enabled, it starts a fresh buffer and uses **Desktop** if the saved source is unavailable.
+Enable **Start with Windows** to launch FrameExtracting in the tray after signing in. If instant replay was enabled, it starts a fresh buffer and uses **Active window** if the saved source is unavailable.
 
 Enable **Start with administrator mode** to request administrator access when FrameExtracting launches, including at sign-in. Approve the Windows prompt if you need shortcuts to work in a game that also runs as administrator. If you decline, FrameExtracting opens in standard mode.
 

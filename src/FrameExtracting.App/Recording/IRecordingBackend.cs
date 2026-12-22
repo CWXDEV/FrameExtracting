@@ -4,8 +4,8 @@ using System.Threading.Tasks;
 
 namespace FrameExtracting.App.Recording;
 
-// Settings files store these as numbers. 2 used to mean "Follow active window", which Desktop replaced.
-internal enum CaptureSourceKind { Display = 0, Window = 1, Desktop = 2, ActiveWindow = 3 }
+// Settings files store these as numbers, so keep them.
+internal enum CaptureSourceKind { Display = 0, Window = 1, ActiveWindow = 2, Desktop = 3 }
 
 internal sealed record CaptureSource(string Name, CaptureSourceKind Kind, string Id)
 {

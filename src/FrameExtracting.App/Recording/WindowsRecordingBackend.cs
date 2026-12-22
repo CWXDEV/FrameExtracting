@@ -40,8 +40,8 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
     {
         var sources = new List<CaptureSource>
         {
-            new("Desktop · main display", CaptureSourceKind.Desktop, ""),
-            new("Active window", CaptureSourceKind.ActiveWindow, "")
+            new("Active window", CaptureSourceKind.ActiveWindow, ""),
+            new("Desktop · main display", CaptureSourceKind.Desktop, "")
         };
         foreach (var display in Recorder.GetDisplays())
         {
