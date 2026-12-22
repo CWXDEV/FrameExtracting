@@ -45,7 +45,7 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
             .ThenBy(display => GetDisplayNumber(display.DeviceName)))
         {
             var name = string.IsNullOrWhiteSpace(display.FriendlyName) ? display.DeviceName : display.FriendlyName;
-            var label = GetDisplayNumber(display.DeviceName) is { } number ? $"Desktop {number} · {name}" : $"Desktop · {name}";
+            var label = GetDisplayNumber(display.DeviceName) is { } number ? $"Desktop {number} - {name}" : $"Desktop - {name}";
             sources.Add(new CaptureSource(label, CaptureSourceKind.Display, display.DeviceName));
         }
 
