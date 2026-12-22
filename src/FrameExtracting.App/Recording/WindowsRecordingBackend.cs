@@ -38,7 +38,11 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
 
     public IReadOnlyList<CaptureSource> GetSources()
     {
-        var sources = new List<CaptureSource> { new("Desktop · main display", CaptureSourceKind.Desktop, "") };
+        var sources = new List<CaptureSource>
+        {
+            new("Desktop · main display", CaptureSourceKind.Desktop, ""),
+            new("Active window", CaptureSourceKind.ActiveWindow, "")
+        };
         foreach (var display in Recorder.GetDisplays())
         {
             var name = string.IsNullOrWhiteSpace(display.FriendlyName) ? display.DeviceName : display.FriendlyName;
@@ -57,9 +61,15 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
         return sources;
     }
 
-    // The desktop is whichever display is the main one now.
-    private static CaptureSource ResolveSource(CaptureSource source) => source.Kind == CaptureSourceKind.Desktop
-        ? new CaptureSource(source.Name, CaptureSourceKind.Display, GetMainDisplayName()) : source;
+    // The desktop is whichever display is the main one now, and the active window is the one in use now.
+    private CaptureSource ResolveSource(CaptureSource source) => source.Kind switch
+    {
+        CaptureSourceKind.Desktop => new CaptureSource(source.Name, CaptureSourceKind.Display, GetMainDisplayName()),
+        CaptureSourceKind.ActiveWindow => WindowsForegroundWindow.GetMainWindow(_foreground.GetTarget()) is { } window
+            ? new CaptureSource(source.Name, CaptureSourceKind.Window, window.Handle.ToString(CultureInfo.InvariantCulture))
+            : throw new InvalidOperationException("Click the window you want to record first."),
+        _ => source
+    };
 
     // Windows names displays \\.\DISPLAYn, where n is the number shown in Display settings.
     private static int? GetDisplayNumber(string deviceName)
@@ -88,7 +98,7 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
     public IReplaySession StartReplay(RecordingOptions options, ReplayOptions replay)
     {
         CheckCodec(options);
-        return new WindowsReplaySession(options, replay, ResolveSource, _foreground, () => GetProgram(options.Source));
+        return new WindowsReplaySession(options, replay, ResolveSource, _foreground, GetProgram);
     }
 
     private void CheckCodec(RecordingOptions options)

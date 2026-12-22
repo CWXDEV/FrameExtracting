@@ -10,6 +10,7 @@ internal sealed class WindowsForegroundWindow : IDisposable
 {
     private const uint ForegroundChanged = 0x0003;
     private const uint SkipOwnProcess = 0x0002;
+    private const uint RootOwner = 3;
     private const uint Cloaked = 14;
     private readonly WinEventCallback _callback;
     private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(250) };
@@ -32,6 +33,22 @@ internal sealed class WindowsForegroundWindow : IDisposable
 
     public static uint GetProcessId(nint window) =>
         GetWindowThreadProcessId(window, out var processId) != 0 ? processId : 0;
+
+    // The window that owns a dialog or popup, or the window itself.
+    public static Target? GetMainWindow(Target? target)
+    {
+        if (target is { } window)
+        {
+            var owner = GetAncestor(window.Handle, RootOwner);
+            if (owner != 0 && owner != window.Handle && TryGetTarget(owner) is { } main &&
+                main.ProcessId == window.ProcessId)
+            {
+                return main;
+            }
+        }
+
+        return target;
+    }
 
     public Target? GetTarget()
     {
@@ -104,6 +121,9 @@ internal sealed class WindowsForegroundWindow : IDisposable
 
     [DllImport("user32.dll")]
     private static extern nint GetShellWindow();
+
+    [DllImport("user32.dll")]
+    private static extern nint GetAncestor(nint window, uint flags);
 
     [DllImport("user32.dll", EntryPoint = "GetClassNameW", ExactSpelling = true, CharSet = CharSet.Unicode)]
     private static extern int GetClassName(nint window, StringBuilder name, int capacity);

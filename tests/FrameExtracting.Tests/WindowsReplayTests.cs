@@ -17,6 +17,29 @@ namespace FrameExtracting.Tests;
 // REPLAY_HARDWARE is the folder that receives the clips. REPLAY_WINDOW optionally names a window handle to record.
 public sealed class WindowsReplayTests
 {
+    // Needs REPLAY_SWITCH=1 and something outside the test that opens a window, then a second one of another size, and
+    // keeps each in front for about 9 seconds. The clip may only show the last one.
+    [Fact]
+    public async Task ActiveWindowStartsOverForAnotherWindow()
+    {
+        var folder = Environment.GetEnvironmentVariable("REPLAY_HARDWARE");
+        Assert.SkipWhen(string.IsNullOrEmpty(folder) || Environment.GetEnvironmentVariable("REPLAY_SWITCH") != "1", "REPLAY_SWITCH is not set.");
+        folder = Path.Combine(folder!, "active");
+        using var app = await TestBackend.StartAsync();
+        var replay = app.Backend.StartReplay(new RecordingOptions(new CaptureSource("", CaptureSourceKind.ActiveWindow, ""), 60, true, false,
+            VideoCodec.Hevc), new ReplayOptions(TimeSpan.FromSeconds(30), ReplayStorageKind.Memory, folder));
+        for (var i = 0; i < 34; i++)
+        {
+            await Task.Delay(500, TestContext.Current.CancellationToken);
+            TestContext.Current.SendDiagnosticMessage("{0} s: {1:0.0} s available", (i + 1) / 2.0, replay.Available.TotalSeconds);
+        }
+
+        var clip = await replay.SaveAsync(folder);
+        TestContext.Current.SendDiagnosticMessage("{0}", clip);
+        replay.Stop();
+        await replay.Completion;
+    }
+
     // The way the app uses it: the desktop in its own shape, as a replay and as a recording.
     [Fact]
     public async Task DesktopIsCapturedInItsOwnShape()
@@ -24,21 +47,9 @@ public sealed class WindowsReplayTests
         var folder = Environment.GetEnvironmentVariable("REPLAY_HARDWARE");
         Assert.SkipWhen(string.IsNullOrEmpty(folder), "REPLAY_HARDWARE is not set.");
         folder = Path.Combine(folder!, "desktop");
-        WindowsRecordingBackend? backend = null;
-        using var stop = new CancellationTokenSource();
-        var ready = new TaskCompletionSource();
-        var ui = new Thread(() =>
-        {
-            AppBuilder.Configure<Application>().UsePlatformDetect().SetupWithoutStarting();
-            backend = new WindowsRecordingBackend();
-            ready.SetResult();
-            Dispatcher.UIThread.MainLoop(stop.Token);
-            backend.Dispose();
-        });
-        ui.SetApartmentState(ApartmentState.STA);
-        ui.Start();
-        await ready.Task;
-        var desktop = backend!.GetSources()[0];
+        using var app = await TestBackend.StartAsync();
+        var backend = app.Backend;
+        var desktop = backend.GetSources()[0];
         Assert.Equal(CaptureSourceKind.Desktop, desktop.Kind);
         var options = new RecordingOptions(desktop, 60, true, true, VideoCodec.Hevc, SeparateMicrophoneTrack: true);
         var length = TimeSpan.FromSeconds(6);
@@ -55,7 +66,6 @@ public sealed class WindowsReplayTests
         await Task.Delay(2000, TestContext.Current.CancellationToken);
         recording.Stop();
         TestContext.Current.SendDiagnosticMessage("{0}, {1}", Path.GetFileName(clip), Path.GetFileName(await recording.Completion));
-        stop.Cancel();
     }
 
     [Theory]
@@ -74,7 +84,7 @@ public sealed class WindowsReplayTests
         folder = Path.Combine(folder!, codec);
         using var foreground = new WindowsForegroundWindow();
         var session = new WindowsReplaySession(options,
-            new ReplayOptions(TimeSpan.FromSeconds(seconds), ReplayStorageKind.Memory, folder), source => source, foreground, () => "test");
+            new ReplayOptions(TimeSpan.FromSeconds(seconds), ReplayStorageKind.Memory, folder), source => source, foreground, _ => "test");
         var clock = Stopwatch.StartNew();
         await Task.WhenAny(session.Started, session.Completion);
         if (session.Completion.IsFaulted)
@@ -100,4 +110,31 @@ public sealed class WindowsReplayTests
         TestContext.Current.SendDiagnosticMessage("{0} second clip: {1} s", codec, next.ToString(CultureInfo.InvariantCulture));
         Assert.InRange(next, 1.4, 2.5);
     }
+}
+
+// The backend on a thread with a message loop, which it needs to notice window switches. A process can have only one.
+internal sealed class TestBackend : IDisposable
+{
+    private readonly CancellationTokenSource _stop = new();
+    public WindowsRecordingBackend Backend { get; private set; } = null!;
+
+    public static async Task<TestBackend> StartAsync()
+    {
+        var app = new TestBackend();
+        var ready = new TaskCompletionSource();
+        var ui = new Thread(() =>
+        {
+            AppBuilder.Configure<Application>().UsePlatformDetect().SetupWithoutStarting();
+            app.Backend = new WindowsRecordingBackend();
+            ready.SetResult();
+            Dispatcher.UIThread.MainLoop(app._stop.Token);
+            app.Backend.Dispose();
+        });
+        ui.SetApartmentState(ApartmentState.STA);
+        ui.Start();
+        await ready.Task;
+        return app;
+    }
+
+    public void Dispose() => _stop.Cancel();
 }

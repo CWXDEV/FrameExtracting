@@ -167,6 +167,17 @@ internal sealed class ReplayRing : IAsyncDisposable
         }
     }
 
+    // Starts over with nothing, not even the picture at `time`.
+    public void Reset(long time)
+    {
+        lock (_gate)
+        {
+            Seal(_groups.Last?.Value);
+            DropAll();
+            _floor = Math.Max(_floor, time);
+        }
+    }
+
     // Takes the footage of the last replay length before `end`.
     // The caller must release the result.
     public Snapshot Take(long end)

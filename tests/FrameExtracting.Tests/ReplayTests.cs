@@ -146,6 +146,17 @@ public sealed class ReplayTests : IDisposable
     }
 
     [Fact]
+    public async Task AnotherWindowOfTheSameSizeStartsOver()
+    {
+        await using var ring = CreateRing(20);
+        Feed(ring, 0, 10);
+        ring.Reset(10 * Second);
+        Feed(ring, 10.5, 15);
+        using var footage = ring.Take(15 * Second);
+        Assert.Equal((long)(10.5 * Second), footage.Clip!.Start);
+    }
+
+    [Fact]
     public async Task SaveIsRefusedUntilTheCurrentOneIsDone()
     {
         await using var ring = CreateRing(10);
