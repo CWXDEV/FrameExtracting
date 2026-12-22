@@ -94,6 +94,16 @@ internal static class Program
         FileStream? packageLock = null;
         if (GitHubUpdates.AssetName is not null && File.Exists(Path.Combine(PortablePackage.Root, PortablePackage.Manifest)))
         {
+            try
+            {
+                using var alone = PortablePackage.OpenLock(PortablePackage.Root, FileShare.None);
+                PackageLeftovers.Remove(PortablePackage.Root);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // Another copy runs from this folder. A later start cleans up.
+            }
+
             try { packageLock = PortablePackage.OpenLock(PortablePackage.Root, FileShare.ReadWrite); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {

@@ -5,6 +5,7 @@ using System.Formats.Tar;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,6 +18,8 @@ internal static class PortableUpdater
     private const string PackagePrefix = "FrameExtracting/";
     private const long ExpandedLimit = 1024L * 1024 * 1024;
     private const string HelperFolder = "helper";
+    private const string BackupFolder = "backup";
+    private const string Success = "FrameExtracting updated successfully.";
 
     internal static string CreateWork(string root)
     {
@@ -144,8 +147,8 @@ internal static class PortableUpdater
             try { gate = PortablePackage.OpenLock(root, FileShare.None); }
             catch (IOException error) { throw new IOException("Close any other copies from this folder and try again.", error); }
             using (gate)
-                PortablePackage.Apply(root, Path.Combine(work, "payload"), Path.Combine(work, "backup"));
-            result = "FrameExtracting updated successfully.";
+                PortablePackage.Apply(root, Path.Combine(work, "payload"), Path.Combine(work, BackupFolder));
+            result = Success;
         }
         catch (AggregateException error)
         {
@@ -182,6 +185,17 @@ internal static class PortableUpdater
             return result;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    // An update that stopped halfway leaves files of the installation in its backup, and they may exist nowhere else.
+    internal static bool HoldsOnlyCopy(string work)
+    {
+        PortablePackage.RejectLink(work);
+        var backup = Path.Combine(work, BackupFolder);
+        PortablePackage.RejectLink(backup);
+        var result = Path.Combine(work, ResultFile);
+        return Directory.Exists(backup) && Directory.EnumerateFiles(backup, "*", SearchOption.AllDirectories).Any() &&
+            !(File.Exists(result) && File.ReadAllText(result) == Success);
     }
 
     internal static void RemoveWork(string work)
