@@ -30,6 +30,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="FrameExtracting.Tests" />
     <AvaloniaResource Include="Assets/FrameExtracting.ico" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.6" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.6" />
@@ -43,6 +44,6 @@
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup Condition="'$(UseWindowsCapture)' != 'true'">
-    <Compile Remove="Recording/Windows*.cs" />
+    <Compile Remove="Recording/**/Windows*.cs" />
   </ItemGroup>
 </Project>

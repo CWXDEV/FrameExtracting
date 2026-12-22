@@ -2,4 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/FrameExtracting.App/FrameExtracting.App.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FrameExtracting.Tests/FrameExtracting.Tests.csproj" />
+  </Folder>
 </Solution>
