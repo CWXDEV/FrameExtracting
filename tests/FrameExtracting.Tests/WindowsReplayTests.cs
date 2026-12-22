@@ -64,6 +64,8 @@ public sealed class WindowsReplayTests
         await replay.Completion;
         Assert.Equal(6 * 90000L, Mp4Info.Read(clip).Tracks[0].Durations.Sum(x => (long)x));
 
+        Assert.Equal("desktop", Path.GetFileName(Path.GetDirectoryName(clip)));
+
         var recording = backend.Start(options, folder);
         await Task.WhenAny(recording.Started, recording.Completion);
         await Task.Delay(2000, TestContext.Current.CancellationToken);

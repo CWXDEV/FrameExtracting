@@ -5,7 +5,7 @@ using Avalonia.Threading;
 
 namespace FrameExtracting.App.Recording;
 
-// Watches which program is in use, to name recordings after it.
+// Watches which window is in use.
 internal sealed class WindowsForegroundWindow : IDisposable
 {
     private const uint ForegroundChanged = 0x0003;

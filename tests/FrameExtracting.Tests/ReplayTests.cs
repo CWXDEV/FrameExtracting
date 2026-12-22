@@ -72,18 +72,6 @@ public sealed class ReplayTests : IDisposable
         Assert.Equal(5 * Second, clip.End - clip.Start);
     }
 
-    [Fact]
-    public async Task ClipIsNamedAfterTheProgramUsedLongest()
-    {
-        await using var ring = CreateRing(10);
-        ring.Mark(0, "desktop");
-        Feed(ring, 0, 20);
-        ring.Mark(12 * Second, "game");
-        ring.Mark(18 * Second, "browser");
-        using var footage = ring.Take(20 * Second);
-        Assert.Equal("game", footage.Clip!.Program);
-    }
-
     // The sequence behind the lock screen clip of 20 December 2026.
     [Fact]
     public async Task SecondSaveSoonAfterTheFirstNeverGoesBackToOlderFootage()
@@ -150,10 +138,11 @@ public sealed class ReplayTests : IDisposable
     {
         await using var ring = CreateRing(20);
         Feed(ring, 0, 10);
-        ring.Reset(10 * Second);
+        ring.Reset(10 * Second, "game");
         Feed(ring, 10.5, 15);
         using var footage = ring.Take(15 * Second);
         Assert.Equal((long)(10.5 * Second), footage.Clip!.Start);
+        Assert.Equal("game", footage.Clip.Program);
     }
 
     [Fact]

@@ -26,10 +26,10 @@ internal sealed class ReplayRing : IAsyncDisposable
     private readonly string? _cachePath;
     private readonly LinkedList<ReplayGroup> _groups = new();
     private readonly Queue<AudioPacket> _audio = new();
-    private readonly List<(long Time, string Program)> _marks = [];
     private readonly Channel<ReplayGroup> _sealed = Channel.CreateUnbounded<ReplayGroup>(
         new UnboundedChannelOptions { SingleReader = true });
     private readonly Task _storing;
+    private string _program = "unknown";
     private long _floor = long.MinValue;
     private long _fileNumber;
     private bool _gpuLost;
@@ -147,16 +147,6 @@ internal sealed class ReplayRing : IAsyncDisposable
         }
     }
 
-    // From `time` on, `program` is in use.
-    public void Mark(long time, string program)
-    {
-        lock (_gate)
-        {
-            _marks.RemoveAll(mark => mark.Time >= time);
-            _marks.Add((time, program));
-        }
-    }
-
     // Forgets everything recorded before `time`.
     public void Clear(long time)
     {
@@ -167,14 +157,15 @@ internal sealed class ReplayRing : IAsyncDisposable
         }
     }
 
-    // Starts over with nothing, not even the picture at `time`.
-    public void Reset(long time)
+    // Starts over with nothing, not even the picture at `time`. From here on the footage shows `program`.
+    public void Reset(long time, string program)
     {
         lock (_gate)
         {
             Seal(_groups.Last?.Value);
             DropAll();
             _floor = Math.Max(_floor, time);
+            _program = program;
         }
     }
 
@@ -192,7 +183,7 @@ internal sealed class ReplayRing : IAsyncDisposable
 
             end = Math.Min(end, groups[^1].LastTime + MaximumHold);
             var start = FirstUsable(end - _length);
-            return new Snapshot(this, CreateClip(groups, MainProgram(start, end), start, end));
+            return new Snapshot(this, CreateClip(groups, _program, start, end));
         }
     }
 
@@ -228,17 +219,6 @@ internal sealed class ReplayRing : IAsyncDisposable
                 }
             }
         }
-    }
-
-    private string ProgramAt(long time) =>
-        _marks.LastOrDefault(mark => mark.Time <= time).Program ?? _marks.FirstOrDefault().Program ?? "unknown";
-
-    // The program in use for the longest part of a clip.
-    private string MainProgram(long start, long end)
-    {
-        var times = _marks.Select(mark => mark.Time).Where(time => time > start && time < end).Prepend(start).Append(end).ToArray();
-        return times.Zip(times.Skip(1), (from, to) => (Program: ProgramAt(from), Length: to - from))
-            .GroupBy(part => part.Program).MaxBy(group => group.Sum(part => part.Length))!.Key;
     }
 
     private long FirstUsable(long oldest)
@@ -324,10 +304,6 @@ internal sealed class ReplayRing : IAsyncDisposable
         }
 
         ExpireAudio(oldest);
-        while (_marks.Count > 1 && _marks[1].Time <= oldest)
-        {
-            _marks.RemoveAt(0);
-        }
     }
 
     private void ExpireAudio(long oldest)
@@ -354,10 +330,6 @@ internal sealed class ReplayRing : IAsyncDisposable
         }
 
         _audio.Clear();
-        if (_marks.Count > 1)
-        {
-            _marks.RemoveRange(0, _marks.Count - 1);
-        }
     }
 
     // Moves finished groups to the chosen storage away from the capture threads, so a slow disk cannot stall them.

@@ -70,7 +70,7 @@ Shortcuts fire when you release a key in the combination, even if you were alrea
 
 If the encoder fails, it restarts by itself and the clip holds the last picture for that moment.
 
-Recordings and replays go in a subfolder named after a program's executable. For a captured window that is its program. For the desktop or a display it is the program in use when a recording starts, or the one in use for most of a replay clip, and `desktop` when there is none.
+Recordings and replays of the active window go in a subfolder named after its program. Those of a monitor go in `desktop`.
 
 FrameExtracting shows its own notification in a corner of the screen after saving a recording or replay, with the saved file path, an **Open folder** button, and a short chime. The card stays out of your recordings and never takes focus from a game. The **Notifications** section turns the card and the sound off separately, picks which corner of the screen the card appears in, and has a **Test notification** button.
 

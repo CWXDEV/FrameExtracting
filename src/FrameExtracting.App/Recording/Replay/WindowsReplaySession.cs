@@ -22,7 +22,6 @@ internal sealed class WindowsReplaySession : IReplaySession
     private const int MaximumFailures = 6;
 
     private readonly RecordingOptions _options;
-    private readonly WindowsForegroundWindow? _foreground;
     private readonly Func<CaptureSource, CaptureSource> _resolve;
     private readonly Func<CaptureSource, string> _getProgram;
     private readonly WindowsActiveWindow? _active;
@@ -54,12 +53,7 @@ internal sealed class WindowsReplaySession : IReplaySession
         }
         else
         {
-            _ring.Mark(ReplayClock.Now, getProgram(options.Source));
-            if (!IsWindow)
-            {
-                _foreground = foreground;
-                foreground.Changed += NoteProgram;
-            }
+            _ring.Reset(ReplayClock.Now, getProgram(options.Source));
         }
 
         Completion = _finished.Task;
@@ -78,8 +72,6 @@ internal sealed class WindowsReplaySession : IReplaySession
     public void Stop() => _stop.Set();
 
     private bool IsWindow => _options.Source.Kind is CaptureSourceKind.Window or CaptureSourceKind.ActiveWindow;
-
-    private void NoteProgram(WindowsForegroundWindow.Target? target) => _ring.Mark(ReplayClock.Now, _getProgram(_options.Source));
 
     private void Run()
     {
@@ -127,11 +119,6 @@ internal sealed class WindowsReplaySession : IReplaySession
         _started.TrySetCanceled();
         audio?.Dispose();
         _active?.Dispose();
-        if (_foreground is not null)
-        {
-            _foreground.Changed -= NoteProgram;
-        }
-
         _ = FinishAsync(failure);
     }
 
@@ -169,11 +156,9 @@ internal sealed class WindowsReplaySession : IReplaySession
     // Another window or size needs another video size, which cannot join the footage so far.
     private void StartOver()
     {
-        var now = ReplayClock.Now;
         _settings = null;
         _failures = 0;
-        _ring.Reset(now);
-        _ring.Mark(now, _getProgram(GetSource()));
+        _ring.Reset(ReplayClock.Now, _getProgram(GetSource()));
     }
 
     private async Task FinishAsync(Exception? failure)

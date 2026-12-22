@@ -96,10 +96,9 @@ internal sealed partial class WindowsRecordingBackend : IRecordingBackend, IDisp
         }
     }
 
-    // The program of a captured window, or the one in use on a captured display.
-    private string GetProgram(CaptureSource source) => source.Kind == CaptureSourceKind.Window
-        ? GetProgramFolderName(nint.Parse(source.Id, CultureInfo.InvariantCulture))
-        : _foreground.GetTarget() is { } target ? GetProgramFolderName(target.Handle) : "desktop";
+    // Names the folder and the file: the program of a captured window, or "desktop".
+    private static string GetProgram(CaptureSource source) => source.Kind == CaptureSourceKind.Window
+        ? GetProgramFolderName(nint.Parse(source.Id, CultureInfo.InvariantCulture)) : "desktop";
 
     private static string GetProgramFolderName(nint window)
     {
