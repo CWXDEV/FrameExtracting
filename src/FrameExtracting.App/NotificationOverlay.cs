@@ -62,9 +62,8 @@ internal sealed class NotificationOverlay : Window
         TextTrimming = TextTrimming.CharacterEllipsis,
         MaxLines = 2
     };
-    private readonly Button _openFolder = new()
+    private readonly Button _openButton = new()
     {
-        Content = "Open folder",
         VerticalAlignment = VerticalAlignment.Center,
         Padding = new Thickness(12, 6),
         CornerRadius = new CornerRadius(6),
@@ -75,6 +74,7 @@ internal sealed class NotificationOverlay : Window
         Foreground = SavedAccent
     };
     private string? _folder;
+    private Action? _open;
 
     public NotificationOverlay()
     {
@@ -103,8 +103,8 @@ internal sealed class NotificationOverlay : Window
         };
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
         layout.Children.Add(text);
-        Grid.SetColumn(_openFolder, 1);
-        layout.Children.Add(_openFolder);
+        Grid.SetColumn(_openButton, 1);
+        layout.Children.Add(_openButton);
 
         Content = new Border
         {
@@ -114,30 +114,35 @@ internal sealed class NotificationOverlay : Window
             Child = layout
         };
 
-        _openFolder.Click += (_, _) =>
+        _openButton.Click += (_, _) =>
         {
-            OpenFolder(_folder);
             Hide();
+            if (_open is { } open) open();
+            else OpenFolder(_folder);
         };
         _hideTimer.Tick += (_, _) => Hide();
         PointerEntered += (_, _) => _hideTimer.Stop();
         PointerExited += (_, _) => _hideTimer.Start();
         PointerPressed += (_, args) =>
         {
-            if (args.Source is not Visual source || !_openFolder.IsVisualAncestorOf(source))
+            if (args.Source is not Visual source || !_openButton.IsVisualAncestorOf(source))
             {
                 Hide();
+                _open?.Invoke();
             }
         };
     }
 
+    // With an open action, a click anywhere on the card runs it. Otherwise only the button opens the folder.
     public void ShowNotification(string title, string details, string? folder, NotificationKind kind,
-        NotificationPosition position)
+        NotificationPosition position, Action? open = null)
     {
         _title.Text = title;
         _details.Text = details;
         _folder = folder;
-        _openFolder.IsVisible = folder is not null;
+        _open = open;
+        _openButton.Content = open is null ? "Open folder" : "Open";
+        _openButton.IsVisible = open is not null || folder is not null;
         _dot.Fill = kind == NotificationKind.Warning ? WarningAccent : SavedAccent;
 
         if (Screens.Primary is { } screen)

@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using FrameExtracting.App.Updates;
@@ -96,6 +97,9 @@ public partial class MainWindow
             UpdateBanner.IsVisible = _availableUpdate is not null && (onStartup || UpdateBanner.IsVisible);
             InstallUpdateButton.IsVisible = _installedPackage is not null;
             DownloadUpdateButton.IsVisible = _installedPackage is null;
+            // An open window already shows the banner.
+            if (onStartup && _availableUpdate is { } found && (!IsVisible || WindowState == WindowState.Minimized))
+                Notify("Update available", $"FrameExtracting {found.Version} is ready to install.", open: ShowFromTray);
         }
     }
 

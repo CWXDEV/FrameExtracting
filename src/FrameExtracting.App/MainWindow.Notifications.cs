@@ -1,3 +1,4 @@
+using System;
 using Avalonia.Interactivity;
 
 namespace FrameExtracting.App;
@@ -7,7 +8,7 @@ public partial class MainWindow
     private NotificationOverlay? _notificationOverlay;
 
     private void Notify(string title, string details, string? folder = null,
-        NotificationKind kind = NotificationKind.Saved)
+        NotificationKind kind = NotificationKind.Saved, Action? open = null)
     {
         if (_closing)
         {
@@ -17,7 +18,7 @@ public partial class MainWindow
         if (ShowNotificationsToggle.IsChecked == true)
         {
             _notificationOverlay ??= new NotificationOverlay();
-            _notificationOverlay.ShowNotification(title, details, folder, kind, SelectedNotificationPosition);
+            _notificationOverlay.ShowNotification(title, details, folder, kind, SelectedNotificationPosition, open);
         }
 
         if (NotificationSoundToggle.IsChecked == true)

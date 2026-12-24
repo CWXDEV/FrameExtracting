@@ -98,6 +98,9 @@ public partial class MainWindow : Window
         CaptureWorkspace.RowSpacing = compact ? 16 : 0;
         Grid.SetColumn(CaptureSettingsColumn, compact ? 0 : 1);
         Grid.SetRow(CaptureSettingsColumn, compact ? 1 : 0);
+        Grid.SetColumn(UpdateBannerActions, compact ? 0 : 1);
+        Grid.SetRow(UpdateBannerActions, compact ? 1 : 0);
+        UpdateBannerActions.Margin = compact ? new Thickness(0, 12, 0, 0) : default;
     }
 
     internal void AttachTray(Application application)

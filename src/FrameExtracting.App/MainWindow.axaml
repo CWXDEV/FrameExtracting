@@ -197,19 +197,19 @@
   <Grid RowDefinitions="Auto,*">
     <Border x:Name="UpdateBanner" IsVisible="False" Padding="24,12" Background="{StaticResource CaptureAccentTint}"
             BorderBrush="{StaticResource CaptureAccentLine}" BorderThickness="0,0,0,1">
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" MaxWidth="1120">
+      <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="16" MaxWidth="1120">
         <StackPanel Spacing="2" VerticalAlignment="Center">
           <TextBlock Text="Update available" FontWeight="SemiBold" />
           <TextBlock Classes="capture-status" Text="{Binding #UpdateMessage.Text}" AutomationProperties.LiveSetting="Polite" />
         </StackPanel>
         <!-- The update panel's install button is disabled while an update is being prepared. -->
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
-                    IsEnabled="{Binding #InstallUpdateButton.IsEnabled}">
+        <StackPanel x:Name="UpdateBannerActions" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Button Classes="capture-button replay-action" Content="Update and restart" Click="InstallUpdateClick"
-                  IsVisible="{Binding #InstallUpdateButton.IsVisible}" />
+                  IsVisible="{Binding #InstallUpdateButton.IsVisible}" IsEnabled="{Binding #InstallUpdateButton.IsEnabled}" />
           <Button Classes="capture-button replay-action" Content="Download update" Click="DownloadUpdateClick"
                   IsVisible="{Binding #DownloadUpdateButton.IsVisible}" />
-          <Button Classes="capture-button" Content="Postpone" Click="PostponeUpdateClick"
+          <Button Classes="capture-button" Content="Release notes" Click="OpenUpdateNotesClick" />
+          <Button Classes="capture-button" Content="Postpone" Click="PostponeUpdateClick" IsEnabled="{Binding #InstallUpdateButton.IsEnabled}"
                   ToolTip.Tip="Hides this until FrameExtracting next starts. The update stays available under Software updates." />
         </StackPanel>
       </Grid>
