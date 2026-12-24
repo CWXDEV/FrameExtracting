@@ -52,7 +52,7 @@ public partial class MainWindow
     private void CheckAfterOpening(object? sender, EventArgs args)
     {
         Opened -= CheckAfterOpening;
-        Dispatcher.UIThread.Post(() => _ = CheckForUpdateAsync(), DispatcherPriority.Background);
+        Dispatcher.UIThread.Post(() => _ = CheckForUpdateAsync(onStartup: true), DispatcherPriority.Background);
     }
 
     private bool SaveUpdatePreferences()
@@ -67,7 +67,7 @@ public partial class MainWindow
 
     private async void CheckUpdateClick(object? sender, RoutedEventArgs args) => await CheckForUpdateAsync();
 
-    private async Task CheckForUpdateAsync()
+    private async Task CheckForUpdateAsync(bool onStartup = false)
     {
         if (_closing || _updateOperation is not null || GitHubUpdates.AssetName is not { } asset) return;
         using var operation = new CancellationTokenSource();
@@ -93,6 +93,7 @@ public partial class MainWindow
             _updateOperation = null;
             CheckUpdateButton.IsEnabled = true;
             UpdateActions.IsVisible = _availableUpdate is not null;
+            UpdateBanner.IsVisible = _availableUpdate is not null && (onStartup || UpdateBanner.IsVisible);
             InstallUpdateButton.IsVisible = _installedPackage is not null;
             DownloadUpdateButton.IsVisible = _installedPackage is null;
         }
@@ -152,6 +153,9 @@ public partial class MainWindow
     }
 
     private bool CaptureWorkPending() => _recordingRequested || _savingReplay || _stoppingReplay || _pickingFolder;
+
+    // Hides the banner until the next start. The update stays available in the updates section.
+    private void PostponeUpdateClick(object? sender, RoutedEventArgs args) => UpdateBanner.IsVisible = false;
 
     private void DownloadUpdateClick(object? sender, RoutedEventArgs args) => OpenUpdateLink(_availableUpdate?.Download);
 
